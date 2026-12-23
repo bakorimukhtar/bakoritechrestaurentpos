@@ -16,6 +16,7 @@ declare(strict_types=1);
 require __DIR__ . '/_bootstrap.php';
 
 $session    = requireAuth($pdo);
+requireRole($session, ['admin', 'manager']);
 $businessId = (int) $session['business']['id'];
 $userId     = (int) $session['user']['id'];
 $method     = getRequestMethod();

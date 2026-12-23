@@ -5,6 +5,7 @@ const h = require('../helpers');
 
 function handleRefunds(req, res, method, query, fields) {
   const session = h.requireAuth(req);
+  h.requireRole(session, ['admin', 'manager']);
   const businessId = session.business.id;
   const userId = session.user.id;
   const action = String(fields.action || query.action || '').trim().toLowerCase();

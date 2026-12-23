@@ -174,6 +174,9 @@ CREATE TABLE IF NOT EXISTS `orders` (
   UNIQUE KEY `uq_orders_receipt` (`business_id`, `receipt_number`),
   KEY `idx_orders_status` (`business_id`, `status`, `payment_status`),
   KEY `idx_orders_paid_at` (`business_id`, `paid_at`),
+  KEY `idx_orders_biz_pay_date` (`business_id`, `payment_status`, `paid_at`),
+  KEY `idx_orders_biz_open_date` (`business_id`, `payment_status`, `opened_at`),
+  KEY `idx_orders_cashier_date` (`business_id`, `cashier_id`, `paid_at`),
   KEY `idx_orders_table` (`table_id`),
   KEY `idx_orders_cashier` (`cashier_id`),
   CONSTRAINT `fk_orders_business`
@@ -202,6 +205,7 @@ CREATE TABLE IF NOT EXISTS `order_items` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_order_items_order` (`order_id`),
+  KEY `idx_order_items_order_status` (`order_id`, `status`),
   KEY `idx_order_items_menu` (`menu_item_id`),
   CONSTRAINT `fk_order_items_order`
     FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`)
@@ -223,6 +227,7 @@ CREATE TABLE IF NOT EXISTS `order_payments` (
   `paid_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_payments_order` (`order_id`),
+  KEY `idx_payments_order_method` (`order_id`, `method`),
   KEY `idx_payments_biz_date` (`business_id`, `paid_at`),
   CONSTRAINT `fk_payments_business`
     FOREIGN KEY (`business_id`) REFERENCES `businesses` (`id`)

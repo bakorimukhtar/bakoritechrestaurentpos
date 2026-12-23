@@ -14,7 +14,9 @@ declare(strict_types=1);
 require __DIR__ . '/_bootstrap.php';
 
 $session    = requireAuth($pdo);
+requireRole($session, ['admin', 'manager', 'cashier']);
 $businessId = (int) $session['business']['id'];
+$isManager  = in_array(strtolower((string) $session['user']['role']), ['admin', 'manager'], true);
 $method     = getRequestMethod();
 $action     = getAction($_GET);
 
@@ -57,6 +59,9 @@ if ($action === 'receipt') {
     $o = $stmt->fetch();
     if (!$o) {
         jsonResponse(['success' => false, 'message' => 'Receipt not found.'], 404);
+    }
+    if (!$isManager && (int) $o['cashier_id'] !== (int) $session['user']['id']) {
+        jsonResponse(['success' => false, 'message' => 'You can only view receipts you processed.'], 403);
     }
 
     $orderId = (int) $o['id'];
@@ -160,10 +165,15 @@ $offset   = ($page - 1) * $limit;
 $where  = [
     'o.business_id = ?',
     "o.payment_status IN ('paid','partially_refunded','refunded')",
-    'COALESCE(o.paid_at, o.opened_at) >= ?',
-    'COALESCE(o.paid_at, o.opened_at) <= ?',
+    'o.paid_at >= ?',
+    'o.paid_at <= ?',
 ];
 $params = [$businessId, $dateFrom . ' 00:00:00', $dateTo . ' 23:59:59'];
+
+if (!$isManager) {
+    $where[]  = 'o.cashier_id = ?';
+    $params[] = (int) $session['user']['id'];
+}
 
 $orderType = strtolower(trim((string) ($_GET['order_type'] ?? '')));
 if (in_array($orderType, ['dine_in', 'takeaway', 'delivery'], true)) {
@@ -177,7 +187,7 @@ if (in_array($status, ['paid', 'partially_refunded', 'refunded'], true)) {
     $params[] = $status;
 }
 
-if (!empty($_GET['cashier_id'])) {
+if ($isManager && !empty($_GET['cashier_id'])) {
     $where[]  = 'o.cashier_id = ?';
     $params[] = (int) $_GET['cashier_id'];
 }
@@ -199,16 +209,24 @@ if ($search !== '') {
 
 $whereSql = implode(' AND ', $where);
 
-// Summary & count
+// Indexed Summary & Refund Aggregate (avoids per-row correlated subquery)
 $sumStmt = $pdo->prepare(
     "SELECT COUNT(*) AS total_count,
-            COALESCE(SUM(o.total_amount), 0) AS gross_total,
-            COALESCE(SUM((SELECT COALESCE(SUM(r.amount), 0) FROM refunds r WHERE r.order_id = o.id)), 0) AS refunded_total
+            COALESCE(SUM(o.total_amount), 0) AS gross_total
      FROM orders o
      WHERE {$whereSql}"
 );
 $sumStmt->execute($params);
-$sumRow = $sumStmt->fetch() ?: ['total_count' => 0, 'gross_total' => 0, 'refunded_total' => 0];
+$sumRow = $sumStmt->fetch() ?: ['total_count' => 0, 'gross_total' => 0];
+
+$refSumStmt = $pdo->prepare(
+    "SELECT COALESCE(SUM(r.amount), 0) AS refunded_total
+     FROM refunds r
+     INNER JOIN orders o ON o.id = r.order_id
+     WHERE {$whereSql}"
+);
+$refSumStmt->execute($params);
+$sumRow['refunded_total'] = (float) ($refSumStmt->fetchColumn() ?: 0);
 
 // Paginated rows
 $listSql = "SELECT o.id, o.order_number, o.receipt_number, o.order_type, t.table_number,
@@ -223,7 +241,7 @@ $listSql = "SELECT o.id, o.order_number, o.receipt_number, o.order_type, t.table
             LEFT JOIN dining_tables t ON t.id = o.table_id
             INNER JOIN users u ON u.id = o.cashier_id
             WHERE {$whereSql}
-            ORDER BY COALESCE(o.paid_at, o.opened_at) DESC, o.id DESC
+            ORDER BY o.paid_at DESC, o.id DESC
             LIMIT {$limit} OFFSET {$offset}";
 
 $listStmt = $pdo->prepare($listSql);

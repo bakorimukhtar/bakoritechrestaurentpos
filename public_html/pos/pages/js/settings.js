@@ -165,7 +165,12 @@
               <td style="font-size:.82rem">${esc(u.phone)}<div style="color:var(--ink-muted)">${esc(u.email)}</div></td>
               <td><span class="badge ${u.is_active ? 'green' : 'red'}">${u.is_active ? 'Active' : 'Inactive'}</span></td>
               <td class="right">
-                ${(isAdmin || u.role !== 'admin') ? `<button type="button" class="btn sm alt" data-uedit="${u.id}">Edit</button>` : '<span style="color:var(--ink-muted);font-size:.78rem">Protected</span>'}
+                ${(isAdmin || u.role !== 'admin') ? `
+                  <div class="row-actions">
+                    ${u.id !== session.user.id ? `<button type="button" class="btn sm ghost" data-utoggle="${u.id}">${u.is_active ? 'Deactivate' : 'Activate'}</button>` : ''}
+                    <button type="button" class="btn sm alt" data-uedit="${u.id}">Edit</button>
+                    ${(isAdmin && u.id !== session.user.id) ? `<button type="button" class="btn sm danger-outline" data-udel="${u.id}">Delete</button>` : ''}
+                  </div>` : '<span style="color:var(--ink-muted);font-size:.78rem">Protected</span>'}
               </td>
             </tr>
           `).join('')}
@@ -179,6 +184,67 @@
         if (u) openUserModal(u);
       };
     });
+
+    wrap.querySelectorAll('[data-utoggle]').forEach(b => {
+      b.onclick = async () => {
+        const u = usersList.find(x => x.id === Number(b.dataset.utoggle));
+        if (!u) return;
+        const nextActive = !u.is_active;
+        const ok = await window.PosNav.confirm(
+          nextActive ? 'Activate Staff Account' : 'Deactivate Staff Account',
+          nextActive
+            ? `Allow ${u.full_name} (@${u.username}) to sign in again?`
+            : `Mark ${u.full_name} (@${u.username}) as inactive? They will immediately be blocked from signing in while preserving their sales history.`,
+          nextActive ? 'Activate' : 'Deactivate',
+          !nextActive
+        );
+        if (!ok) return;
+        try {
+          await window.PosAuth.api('settings.php', {
+            method: 'POST',
+            body: { action: 'toggle_user_status', id: u.id, is_active: nextActive }
+          });
+          window.PosNav.toast(nextActive ? 'Staff account activated.' : 'Staff account marked inactive.', 'ok');
+          await loadAll();
+        } catch (err) {
+          window.PosNav.toast(err.message, 'error');
+        }
+      };
+    });
+
+    wrap.querySelectorAll('[data-udel]').forEach(b => {
+      b.onclick = async () => {
+        const u = usersList.find(x => x.id === Number(b.dataset.udel));
+        if (!u) return;
+        await handleDeleteUser(u);
+      };
+    });
+  }
+
+  async function handleDeleteUser(u, fromModal = false) {
+    const ok = await window.PosNav.confirm(
+      'Delete Staff Account',
+      `Permanently delete ${u.full_name} (@${u.username})? If they have past sales or refunds, their history will be reassigned to your Admin account.`,
+      'Delete Permanently',
+      true
+    );
+    if (!ok) return;
+    try {
+      await window.PosAuth.api('settings.php', {
+        method: 'POST',
+        body: { action: 'delete_user', id: u.id, force: true }
+      });
+      if (fromModal) $('userModal').close();
+      window.PosNav.toast('Staff account deleted.', 'ok');
+      await loadAll();
+    } catch (err) {
+      if (fromModal) {
+        $('userFormErr').textContent = err.message;
+        $('userFormErr').hidden = false;
+      } else {
+        window.PosNav.toast(err.message, 'error');
+      }
+    }
   }
 
   function openUserModal(user = null) {
@@ -387,16 +453,9 @@
 
     $('deleteUserBtn').onclick = async () => {
       const id = Number($('userForm').id.value || 0);
-      if (!id || !confirm('Delete this staff member permanently?')) return;
-      try {
-        await window.PosAuth.api('settings.php', { method: 'POST', body: { action: 'delete_user', id } });
-        $('userModal').close();
-        window.PosNav.toast('Staff account deleted.', 'ok');
-        await loadAll();
-      } catch (err) {
-        $('userFormErr').textContent = err.message;
-        $('userFormErr').hidden = false;
-      }
+      const u = usersList.find(x => x.id === id);
+      if (!u) return;
+      await handleDeleteUser(u, true);
     };
 
     $('passForm').onsubmit = async e => {

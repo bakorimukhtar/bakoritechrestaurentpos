@@ -121,6 +121,7 @@
   async function init() {
     const session = await window.PosAuth.requireAuth();
     if (!session) return;
+    if (!window.PosNav.requireRole(session, ['admin', 'manager'])) return;
     window.PosNav.init(session, 'Reports');
 
     $('periodTabs').querySelectorAll('button').forEach(b => {

@@ -5,15 +5,115 @@
  */
 window.PosNav = (() => {
   const NAV_ITEMS = [
-    { href: 'dashboard.html',    label: 'Dashboard',    icon: 'M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z' },
-    { href: 'console.html',      label: 'Sales Console',icon: 'M3 4h2l2.5 11h11L21 7H6M9 20h.01M17 20h.01' },
-    { href: 'tables.html',       label: 'Tables',       icon: 'M3 9h18M5 9l-1 11M19 9l1 11M7 4h10l4 5H3z' },
-    { href: 'menu.html',         label: 'Menu',         icon: 'M12 6c-2-2-5-2-9-1v14c4-1 7-1 9 1 2-2 5-2 9-1V5c-4-1-7-1-9 1zM12 6v14' },
-    { href: 'transactions.html', label: 'Transactions', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6' },
-    { href: 'refunds.html',      label: 'Refunds',      icon: 'M9 7L4 12l5 5M4 12h10a6 6 0 016 6' },
-    { href: 'reports.html',      label: 'Reports',      icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
-    { href: 'settings.html',     label: 'Settings',     icon: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4' }
+    { href: 'dashboard.html',    label: 'Dashboard',    roles: null, icon: 'M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z' },
+    { href: 'console.html',      label: 'Sales Console',roles: ['admin', 'manager', 'cashier', 'waiter'], icon: 'M3 4h2l2.5 11h11L21 7H6M9 20h.01M17 20h.01' },
+    { href: 'tables.html',       label: 'Tables',       roles: null, icon: 'M3 9h18M5 9l-1 11M19 9l1 11M7 4h10l4 5H3z' },
+    { href: 'menu.html',         label: 'Menu',         roles: ['admin', 'manager'], icon: 'M12 6c-2-2-5-2-9-1v14c4-1 7-1 9 1 2-2 5-2 9-1V5c-4-1-7-1-9 1zM12 6v14' },
+    { href: 'transactions.html', label: 'Transactions', roles: ['admin', 'manager', 'cashier'], icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6' },
+    { href: 'refunds.html',      label: 'Refunds',      roles: ['admin', 'manager'], icon: 'M9 7L4 12l5 5M4 12h10a6 6 0 016 6' },
+    { href: 'reports.html',      label: 'Reports',      roles: ['admin', 'manager'], icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
+    { href: 'settings.html',     label: 'Settings',     roles: null, icon: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4' }
   ];
+
+  function canRole(role, allowed) {
+    if (!allowed || !allowed.length) return true;
+    return allowed.includes(String(role || '').toLowerCase());
+  }
+
+  function requireRole(session, allowed) {
+    const role = String(session && session.user && session.user.role || '').toLowerCase();
+    if (!canRole(role, allowed)) {
+      window.location.replace('dashboard.html');
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Non-blocking Bakori Tech confirmation modal (replaces native window.confirm
+   * which causes focus freeze bugs in Electron on Windows).
+   */
+  function confirmDialog(title, message, okLabel = 'Confirm', danger = false) {
+    return new Promise(resolve => {
+      let dlg = document.getElementById('posConfirmModal');
+      if (!dlg) {
+        dlg = document.createElement('dialog');
+        dlg.id = 'posConfirmModal';
+        dlg.className = 'pos-modal sm';
+        dlg.innerHTML = `
+          <div class="modal-head"><h3 id="posCfgTitle"></h3></div>
+          <div class="modal-body"><p id="posCfgMsg" style="line-height:1.45"></p></div>
+          <div class="modal-foot">
+            <button type="button" class="btn alt" id="posCfgCancel">Cancel</button>
+            <button type="button" class="btn" id="posCfgOk">Confirm</button>
+          </div>`;
+        document.body.appendChild(dlg);
+      }
+      document.getElementById('posCfgTitle').textContent = title;
+      document.getElementById('posCfgMsg').textContent = message;
+      const okBtn = document.getElementById('posCfgOk');
+      const cancelBtn = document.getElementById('posCfgCancel');
+      okBtn.textContent = okLabel;
+      okBtn.className = 'btn' + (danger ? ' danger' : '');
+
+      const cleanup = val => {
+        okBtn.onclick = null;
+        cancelBtn.onclick = null;
+        dlg.oncancel = null;
+        if (dlg.open) dlg.close();
+        resolve(val);
+      };
+      okBtn.onclick = () => cleanup(true);
+      cancelBtn.onclick = () => cleanup(false);
+      dlg.oncancel = e => { e.preventDefault(); cleanup(false); };
+      dlg.showModal();
+    });
+  }
+
+  /**
+   * Non-blocking Bakori Tech text input modal (replaces native window.prompt).
+   */
+  function promptDialog(title, placeholder = '', defaultVal = '') {
+    return new Promise(resolve => {
+      let dlg = document.getElementById('posPromptModal');
+      if (!dlg) {
+        dlg = document.createElement('dialog');
+        dlg.id = 'posPromptModal';
+        dlg.className = 'pos-modal sm';
+        dlg.innerHTML = `
+          <div class="modal-head"><h3 id="posPrmTitle"></h3></div>
+          <form id="posPrmForm">
+            <div class="modal-body">
+              <input type="text" id="posPrmInput" maxlength="300">
+            </div>
+            <div class="modal-foot">
+              <button type="button" class="btn alt" id="posPrmCancel">Cancel</button>
+              <button type="submit" class="btn">Save</button>
+            </div>
+          </form>`;
+        document.body.appendChild(dlg);
+      }
+      document.getElementById('posPrmTitle').textContent = title;
+      const inp = document.getElementById('posPrmInput');
+      const form = document.getElementById('posPrmForm');
+      const cancelBtn = document.getElementById('posPrmCancel');
+      inp.placeholder = placeholder;
+      inp.value = defaultVal || '';
+
+      const cleanup = val => {
+        form.onsubmit = null;
+        cancelBtn.onclick = null;
+        dlg.oncancel = null;
+        if (dlg.open) dlg.close();
+        resolve(val);
+      };
+      form.onsubmit = e => { e.preventDefault(); cleanup(inp.value); };
+      cancelBtn.onclick = () => cleanup(null);
+      dlg.oncancel = e => { e.preventDefault(); cleanup(null); };
+      dlg.showModal();
+      setTimeout(() => inp.focus(), 30);
+    });
+  }
 
   let clockTimer = null;
 
@@ -77,7 +177,9 @@ window.PosNav = (() => {
 
     document.title = `${business.business_name} | ${pageTitle}`;
 
-    const navLinksHtml = NAV_ITEMS.map(item => `
+    const userRole = String(user.role || '').toLowerCase();
+    const visibleItems = NAV_ITEMS.filter(item => canRole(userRole, item.roles));
+    const navLinksHtml = visibleItems.map(item => `
       <a href="${item.href}" class="${currentFile === item.href ? 'active' : ''}">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${item.icon}"/></svg>
         <span>${esc(item.label)}</span>
@@ -307,5 +409,5 @@ window.PosNav = (() => {
     setTimeout(() => document.body.classList.remove('printing-receipt'), 500);
   }
 
-  return { init, esc, toast, updateBranding, renderReceiptHtml, printReceipt };
+  return { init, esc, toast, updateBranding, renderReceiptHtml, printReceipt, confirm: confirmDialog, prompt: promptDialog, requireRole, canRole };
 })();

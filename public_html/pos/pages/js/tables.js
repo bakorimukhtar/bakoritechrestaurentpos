@@ -205,7 +205,9 @@
 
     $('deleteTableBtn').onclick = async () => {
       const id = Number($('tableForm').id.value || 0);
-      if (!id || !confirm('Delete this table permanently?')) return;
+      if (!id) return;
+      const ok = await window.PosNav.confirm('Delete Table', 'Delete this dining table permanently?', 'Delete', true);
+      if (!ok) return;
       try {
         await window.PosAuth.api('tables.php', { method: 'POST', body: { action: 'delete', id } });
         $('tableModal').close();

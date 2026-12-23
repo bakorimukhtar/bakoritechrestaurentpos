@@ -212,7 +212,7 @@
       `).join('');
 
       list.querySelectorAll('button[data-act]').forEach(btn => {
-        btn.onclick = () => {
+        btn.onclick = async () => {
           const i = Number(btn.dataset.idx);
           const act = btn.dataset.act;
           if (act === 'inc') cart[i].quantity += 1;
@@ -222,7 +222,7 @@
           } else if (act === 'del') {
             cart.splice(i, 1);
           } else if (act === 'note') {
-            const val = prompt('Item note (e.g. No pepper, extra sauce):', cart[i].notes || '');
+            const val = await window.PosNav.prompt('Item Note', 'e.g. No pepper, extra sauce', cart[i].notes || '');
             if (val !== null) cart[i].notes = val.trim();
           }
           renderTicket();
@@ -482,7 +482,8 @@
     });
     body.querySelectorAll('[data-void]').forEach(b => {
       b.onclick = async () => {
-        if (!confirm('Cancel this unpaid order?')) return;
+        const ok = await window.PosNav.confirm('Cancel Order', 'Cancel this unpaid open order?', 'Cancel Order', true);
+        if (!ok) return;
         try {
           await window.PosAuth.api('orders.php', { method: 'POST', body: { action: 'cancel', id: Number(b.dataset.void) } });
           if (editingOrderId === Number(b.dataset.void)) resetTicket();
@@ -551,10 +552,15 @@
   async function init() {
     session = await window.PosAuth.requireAuth();
     if (!session) return;
+    if (!window.PosNav.requireRole(session, ['admin', 'manager', 'cashier', 'waiter'])) return;
     initConsoleHeader(session);
 
-    // Bind events
-    $('menuSearch').addEventListener('input', renderMenuGrid);
+    // Bind events (debounced search for smooth performance on large menus)
+    let searchTimer = null;
+    $('menuSearch').addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(renderMenuGrid, 110);
+    });
     $('typeSwitch').querySelectorAll('button').forEach(b => {
       b.onclick = () => {
         orderType = b.dataset.type;

@@ -24,7 +24,7 @@ function fetchCategories(businessId, onlyActive = false) {
   }));
 }
 
-function fetchItems(businessId, filters = {}) {
+function fetchItems(businessId, filters = {}, includeCost = true) {
   const where = ['i.business_id = ?'];
   const params = [businessId];
 
@@ -60,7 +60,7 @@ function fetchItems(businessId, filters = {}) {
     sku: String(r.sku || ''),
     description: String(r.description || ''),
     price: Number(r.price),
-    cost_price: Number(r.cost_price),
+    cost_price: includeCost ? Number(r.cost_price) : 0,
     image_path: String(r.image_path || ''),
     is_available: Boolean(r.is_available),
     is_taxable: Boolean(r.is_taxable),
@@ -74,12 +74,14 @@ function handleMenu(req, res, method, query, fields, files) {
   const action = String(fields.action || query.action || '').trim().toLowerCase();
   const db = getDb();
 
+  const isManager = ['admin', 'manager'].includes(String(session.user.role || '').toLowerCase());
+
   if (method === 'GET') {
     if (action === 'categories') {
       return h.sendJson(res, { success: true, categories: fetchCategories(businessId, Boolean(query.only_active)) });
     }
     if (action === 'items') {
-      return h.sendJson(res, { success: true, items: fetchItems(businessId, query) });
+      return h.sendJson(res, { success: true, items: fetchItems(businessId, query, isManager) });
     }
     if (action === 'item') {
       const id = Number(query.id || 0);
@@ -110,7 +112,7 @@ function handleMenu(req, res, method, query, fields, files) {
     return h.sendJson(res, {
       success: true,
       categories: fetchCategories(businessId, Boolean(query.only_active)),
-      items: fetchItems(businessId, query),
+      items: fetchItems(businessId, query, isManager),
     });
   }
 

@@ -298,6 +298,7 @@
   async function init() {
     session = await window.PosAuth.requireAuth();
     if (!session) return;
+    if (!window.PosNav.requireRole(session, ['admin', 'manager'])) return;
 
     renderLetterhead(session.business, session.user);
     document.body.classList.remove('auth-loading');

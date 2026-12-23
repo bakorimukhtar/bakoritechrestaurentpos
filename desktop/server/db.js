@@ -11,6 +11,10 @@ const SCHEMA_SQL = `
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
 PRAGMA foreign_keys = ON;
+PRAGMA cache_size = -16000;
+PRAGMA temp_store = MEMORY;
+PRAGMA mmap_size = 134217728;
+PRAGMA busy_timeout = 5000;
 
 CREATE TABLE IF NOT EXISTS businesses (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -154,6 +158,9 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(business_id, status, payment_status);
 CREATE INDEX IF NOT EXISTS idx_orders_paid_at ON orders(business_id, paid_at);
+CREATE INDEX IF NOT EXISTS idx_orders_biz_pay_date ON orders(business_id, payment_status, paid_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_biz_open_date ON orders(business_id, payment_status, opened_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_cashier_date ON orders(business_id, cashier_id, paid_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_table ON orders(table_id);
 
 CREATE TABLE IF NOT EXISTS order_items (
@@ -172,6 +179,7 @@ CREATE TABLE IF NOT EXISTS order_items (
   FOREIGN KEY (menu_item_id) REFERENCES menu_items(id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
+CREATE INDEX IF NOT EXISTS idx_order_items_order_status ON order_items(order_id, status);
 
 CREATE TABLE IF NOT EXISTS order_payments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -187,6 +195,7 @@ CREATE TABLE IF NOT EXISTS order_payments (
   FOREIGN KEY (processed_by) REFERENCES users(id) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS idx_payments_order ON order_payments(order_id);
+CREATE INDEX IF NOT EXISTS idx_payments_order_method ON order_payments(order_id, method);
 CREATE INDEX IF NOT EXISTS idx_payments_biz_date ON order_payments(business_id, paid_at);
 
 CREATE TABLE IF NOT EXISTS refunds (
@@ -283,6 +292,7 @@ function autoDailyBackup() {
 
 function closeDb() {
   if (db) {
+    try { db.exec('PRAGMA optimize'); } catch (_) {}
     try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch (_) {}
     try { db.close(); } catch (_) {}
     db = null;

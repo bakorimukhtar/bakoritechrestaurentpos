@@ -5,7 +5,9 @@ const h = require('../helpers');
 
 function handleTransactions(req, res, method, query) {
   const session = h.requireAuth(req);
+  h.requireRole(session, ['admin', 'manager', 'cashier']);
   const businessId = session.business.id;
+  const isManager = ['admin', 'manager'].includes(String(session.user.role || '').toLowerCase());
   if (method !== 'GET') throw new h.ApiError(405, 'Only GET requests are supported on transactions.');
 
   const action = String(query.action || '').trim().toLowerCase();
@@ -35,6 +37,9 @@ function handleTransactions(req, res, method, query) {
         ).get(receiptNumber, receiptNumber, businessId);
 
     if (!o) throw new h.ApiError(404, 'Receipt not found.');
+    if (!isManager && Number(o.cashier_id) !== session.user.id) {
+      throw new h.ApiError(403, 'You can only view receipts you processed.');
+    }
     const orderId = Number(o.id);
 
     const items = db.prepare(
@@ -128,10 +133,15 @@ function handleTransactions(req, res, method, query) {
   const where = [
     'o.business_id = ?',
     "o.payment_status IN ('paid','partially_refunded','refunded')",
-    'COALESCE(o.paid_at, o.opened_at) >= ?',
-    'COALESCE(o.paid_at, o.opened_at) <= ?',
+    'o.paid_at >= ?',
+    'o.paid_at <= ?',
   ];
   const params = [businessId, `${dateFrom} 00:00:00`, `${dateTo} 23:59:59`];
+
+  if (!isManager) {
+    where.push('o.cashier_id = ?');
+    params.push(session.user.id);
+  }
 
   const orderType = String(query.order_type || '').trim().toLowerCase();
   if (['dine_in', 'takeaway', 'delivery'].includes(orderType)) {
@@ -143,7 +153,7 @@ function handleTransactions(req, res, method, query) {
     where.push('o.payment_status = ?');
     params.push(status);
   }
-  if (query.cashier_id) {
+  if (isManager && query.cashier_id) {
     where.push('o.cashier_id = ?');
     params.push(Number(query.cashier_id));
   }
@@ -162,10 +172,17 @@ function handleTransactions(req, res, method, query) {
   const whereSql = where.join(' AND ');
   const sumRow = db.prepare(
     `SELECT COUNT(*) AS total_count,
-            COALESCE(SUM(o.total_amount), 0) AS gross_total,
-            COALESCE(SUM((SELECT COALESCE(SUM(r.amount), 0) FROM refunds r WHERE r.order_id = o.id)), 0) AS refunded_total
+            COALESCE(SUM(o.total_amount), 0) AS gross_total
      FROM orders o WHERE ${whereSql}`
-  ).get(...params) || { total_count: 0, gross_total: 0, refunded_total: 0 };
+  ).get(...params) || { total_count: 0, gross_total: 0 };
+
+  const refSumRow = db.prepare(
+    `SELECT COALESCE(SUM(r.amount), 0) AS refunded_total
+     FROM refunds r
+     INNER JOIN orders o ON o.id = r.order_id
+     WHERE ${whereSql}`
+  ).get(...params) || { refunded_total: 0 };
+  sumRow.refunded_total = refSumRow.refunded_total;
 
   const rows = db.prepare(
     `SELECT o.id, o.order_number, o.receipt_number, o.order_type, t.table_number,
@@ -180,7 +197,7 @@ function handleTransactions(req, res, method, query) {
      LEFT JOIN dining_tables t ON t.id = o.table_id
      INNER JOIN users u ON u.id = o.cashier_id
      WHERE ${whereSql}
-     ORDER BY COALESCE(o.paid_at, o.opened_at) DESC, o.id DESC
+     ORDER BY o.paid_at DESC, o.id DESC
      LIMIT ? OFFSET ?`
   ).all(...params, limit, offset);
 

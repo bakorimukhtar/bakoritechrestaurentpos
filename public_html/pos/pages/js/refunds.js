@@ -165,6 +165,7 @@
   async function init() {
     session = await window.PosAuth.requireAuth();
     if (!session) return;
+    if (!window.PosNav.requireRole(session, ['admin', 'manager'])) return;
     window.PosNav.init(session, 'Refunds');
 
     isManager = ['admin', 'manager'].includes(String(session.user.role).toLowerCase());
@@ -218,7 +219,8 @@
         payload.items = items;
       }
 
-      if (!confirm(`Confirm refund of ${money(computeRefundAmount())}?`)) return;
+      const ok = await window.PosNav.confirm('Confirm Refund', `Process refund of ${money(computeRefundAmount())}?`, 'Process Refund', true);
+      if (!ok) return;
 
       $('submitRefundBtn').disabled = true;
       $('refundErr').hidden = true;

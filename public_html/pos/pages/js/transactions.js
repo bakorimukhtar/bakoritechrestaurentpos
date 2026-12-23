@@ -120,8 +120,15 @@
   async function init() {
     session = await window.PosAuth.requireAuth();
     if (!session) return;
+    if (!window.PosNav.requireRole(session, ['admin', 'manager', 'cashier'])) return;
     window.PosNav.init(session, 'Transactions');
     isManager = ['admin', 'manager'].includes(String(session.user.role).toLowerCase());
+
+    // Cashiers only view their own shift/today sales (hide business-wide KPI totals)
+    if (!isManager) {
+      const kpiStrip = document.querySelector('.kpi-grid');
+      if (kpiStrip) kpiStrip.hidden = true;
+    }
 
     const pmList = window.PosAuth.getPaymentMethods();
     $('payMethod').innerHTML = '<option value="">All methods</option>' +

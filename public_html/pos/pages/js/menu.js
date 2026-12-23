@@ -168,7 +168,8 @@
     });
     list.querySelectorAll('[data-cdel]').forEach(b => {
       b.onclick = async () => {
-        if (!confirm('Delete this category? Items inside will become Uncategorized.')) return;
+        const ok = await window.PosNav.confirm('Delete Category', 'Delete this category? Items inside will become Uncategorized.', 'Delete', true);
+        if (!ok) return;
         try {
           await window.PosAuth.api('menu.php', { method: 'POST', body: { action: 'delete_category', id: Number(b.dataset.cdel) } });
           window.PosNav.toast('Category deleted.', 'ok');
@@ -203,12 +204,17 @@
   async function init() {
     session = await window.PosAuth.requireAuth();
     if (!session) return;
+    if (!window.PosNav.requireRole(session, ['admin', 'manager'])) return;
     window.PosNav.init(session, 'Menu');
 
     isManager = ['admin', 'manager'].includes(String(session.user.role).toLowerCase());
     if (isManager) $('mgrActions').hidden = false;
 
-    $('searchInput').oninput = renderItems;
+    let searchTimer = null;
+    $('searchInput').oninput = () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(renderItems, 110);
+    };
     $('catFilter').onchange = renderItems;
     $('availFilter').onchange = renderItems;
 
@@ -252,7 +258,9 @@
 
     $('deleteItemBtn').onclick = async () => {
       const id = Number($('itemForm').id.value || 0);
-      if (!id || !confirm('Delete this menu item permanently?')) return;
+      if (!id) return;
+      const ok = await window.PosNav.confirm('Delete Menu Item', 'Delete this menu item permanently?', 'Delete', true);
+      if (!ok) return;
       try {
         await window.PosAuth.api('menu.php', { method: 'POST', body: { action: 'delete_item', id } });
         $('itemModal').close();

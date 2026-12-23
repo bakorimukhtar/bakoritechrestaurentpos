@@ -1,14 +1,15 @@
 /**
  * public_html/pos/pages/js/keyboard.js
- * Bakori Tech Ltd - Conflict-Free In-App Touchscreen Keyboard
- * - Dedicated CAPS lock key + Shift key + Symbols (!@#) + Numeric Keypad (123)
- * - Uses native Popover Top-Layer so it renders cleanly ABOVE <dialog> modals
- * - Strict event isolation (stopPropagation + preventDefault) so tapping keys
- *   NEVER closes the keyboard or steals focus from inputs.
+ * Bakori Tech Ltd - Conflict-Free Optional In-App Touchscreen Keyboard
+ * - Defaults to OFF so native Windows On-Screen Keyboard, physical keyboard,
+ *   and mouse input work with zero interference out of the box.
+ * - Toggle ON anytime via the header "Keypad" button (persisted in localStorage).
+ * - Dedicated CAPS lock key, Shift key, Symbols (!@#), and Numeric Keypad (123).
+ * - Defers hiding past click release so tapping Done/Hide NEVER ghost-clicks buttons behind it.
  */
 window.PosKeyboard = (() => {
-  const STORAGE_KEY = 'bakori_pos_osk_enabled';
-  let enabled = true;
+  const STORAGE_KEY = 'bakori_pos_osk_v2';
+  let enabled = false; // Default OFF for zero conflicts with mouse / Windows OSK
   let activeInput = null;
   let shifted = false;
   let capsLock = false;
@@ -19,14 +20,13 @@ window.PosKeyboard = (() => {
   let lastDialogRef = null;
   let repeatTimer = null;
   let repeatInterval = null;
+  let hideTimer = null;
 
   const SUPPORTED_TYPES = new Set(['text', 'search', 'email', 'tel', 'password', 'number', 'url']);
 
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved === '0') enabled = false;
-    else if (saved === '1') enabled = true;
-    else enabled = Boolean((window.PosDesktop && window.PosDesktop.isDesktop) || window.matchMedia('(pointer: coarse)').matches);
+    if (saved === '1') enabled = true;
   } catch (_) {}
 
   const ALPHA_ROWS = [
@@ -59,15 +59,15 @@ window.PosKeyboard = (() => {
     st.textContent = `
       .pos-osk-fab{
         position:fixed;right:14px;bottom:14px;z-index:88;
-        min-height:42px;padding:0 12px;
+        min-height:40px;padding:0 12px;
         background:#0c0c0c;color:#fff;border:1px solid #555;border-radius:2px;
-        font-family:Montserrat,"Segoe UI",sans-serif;font-size:.78rem;font-weight:700;
+        font-family:Montserrat,"Segoe UI",sans-serif;font-size:.76rem;font-weight:700;
         display:inline-flex;align-items:center;gap:7px;cursor:pointer;
-        box-shadow:0 4px 14px rgba(0,0,0,.22);user-select:none;
+        box-shadow:0 4px 14px rgba(0,0,0,.18);user-select:none;
       }
       .pos-osk-fab:hover{background:#222}
-      .pos-osk-fab.off{background:#fff;color:#0c0c0c;border-color:#0c0c0c;opacity:.82}
-      .pos-osk-fab svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+      .pos-osk-fab.off{background:#fff;color:#0c0c0c;border-color:#0c0c0c;opacity:.88}
+      .pos-osk-fab svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
       .pos-osk{
         position:fixed;left:0;right:0;bottom:0;top:auto;
@@ -114,9 +114,8 @@ window.PosKeyboard = (() => {
         background:#262626;color:#fff;border:1px solid #424242;border-radius:2px;
         font-size:1rem;font-weight:700;cursor:pointer;
         display:flex;align-items:center;justify-content:center;
-        transition:background .06s,transform .05s;
       }
-      .pos-osk-key:active{background:#fff;color:#0c0c0c;transform:scale(.97)}
+      .pos-osk-key:active{background:#fff;color:#0c0c0c}
       .pos-osk-key.fn{background:#1b1b1b;border-color:#545454;font-size:.8rem;letter-spacing:.03em}
       .pos-osk-key.primary{background:#fff;color:#0c0c0c;border-color:#fff;font-weight:800}
       .pos-osk-key.active{background:#fff;color:#0c0c0c;border-color:#fff;font-weight:800}
@@ -130,7 +129,7 @@ window.PosKeyboard = (() => {
         .pos-osk-row{gap:4px}
         .pos-osk-key{min-height:44px;font-size:.92rem;padding:0 2px}
         .pos-osk-key.fn{font-size:.7rem}
-        .pos-osk-fab{bottom:74px;right:10px;min-height:38px;padding:0 10px}
+        .pos-osk-fab{bottom:74px;right:10px;min-height:36px;padding:0 10px}
       }
       @media print{
         .pos-osk,.pos-osk-fab{display:none!important}
@@ -160,15 +159,8 @@ window.PosKeyboard = (() => {
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
-  function keepInputFocused() {
-    if (activeInput && document.activeElement !== activeInput && document.contains(activeInput)) {
-      try { activeInput.focus({ preventScroll: true }); } catch (_) {}
-    }
-  }
-
   function insertText(str) {
     if (!activeInput || !document.contains(activeInput)) return;
-    keepInputFocused();
     const el = activeInput;
     const type = (el.type || 'text').toLowerCase();
     const cur = String(el.value || '');
@@ -200,7 +192,6 @@ window.PosKeyboard = (() => {
 
   function backspace() {
     if (!activeInput || !document.contains(activeInput)) return;
-    keepInputFocused();
     const el = activeInput;
     const type = (el.type || 'text').toLowerCase();
     const cur = String(el.value || '');
@@ -231,8 +222,17 @@ window.PosKeyboard = (() => {
     if (repeatInterval) { clearInterval(repeatInterval); repeatInterval = null; }
   }
 
+  function scheduleHide() {
+    if (hideTimer) clearTimeout(hideTimer);
+    // Defer past pointerup/click so taps on Done/Hide NEVER fall through to buttons underneath
+    hideTimer = setTimeout(() => {
+      hideTimer = null;
+      hide();
+    }, 60);
+  }
+
   function handleNext() {
-    if (!activeInput) return hide();
+    if (!activeInput) return scheduleHide();
     const el = activeInput;
     if (el.tagName === 'TEXTAREA') {
       insertText('\n');
@@ -246,7 +246,7 @@ window.PosKeyboard = (() => {
       focusables[idx + 1].focus();
       return;
     }
-    hide();
+    scheduleHide();
   }
 
   function updatePreview() {
@@ -258,7 +258,6 @@ window.PosKeyboard = (() => {
     pv.textContent = val ? (isPass ? '•'.repeat(val.length) : val) : `Typing: ${label}`;
   }
 
-  // Updates letter case & Shift/CAPS state IN PLACE without destroying DOM nodes!
   function updateKeyLabels() {
     if (!kbdEl) return;
     const upper = shifted || capsLock;
@@ -330,7 +329,7 @@ window.PosKeyboard = (() => {
       return;
     }
     if (key === 'NEXT') return handleNext();
-    if (key === 'HIDE') return hide();
+    if (key === 'HIDE') return scheduleHide();
     if (key === 'SPACE') return insertText(' ');
     if (key === 'SYM') { mode = 'sym'; renderKeys(); return; }
     if (key === 'ABC') { mode = 'alpha'; renderKeys(); return; }
@@ -341,12 +340,8 @@ window.PosKeyboard = (() => {
       return;
     }
     if (key === 'SHIFT') {
-      if (capsLock) {
-        capsLock = false;
-        shifted = false;
-      } else {
-        shifted = !shifted;
-      }
+      if (capsLock) { capsLock = false; shifted = false; }
+      else { shifted = !shifted; }
       updateKeyLabels();
       return;
     }
@@ -361,6 +356,7 @@ window.PosKeyboard = (() => {
 
   function showFor(el) {
     if (!enabled || !isEditableField(el)) return;
+    if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
     const prevInput = activeInput;
     activeInput = el;
 
@@ -368,9 +364,7 @@ window.PosKeyboard = (() => {
     const desiredMode = (t === 'number' || t === 'tel') ? 'num' : 'alpha';
     const modeChanged = desiredMode !== mode || !isVisible || (prevInput && prevInput.tagName !== el.tagName);
 
-    if (prevInput !== el) {
-      shifted = false;
-    }
+    if (prevInput !== el) shifted = false;
     mode = desiredMode;
     if (modeChanged) renderKeys();
     else updatePreview();
@@ -396,10 +390,6 @@ window.PosKeyboard = (() => {
         kbdEl.classList.add('fallback-open');
       }
     }
-
-    setTimeout(() => {
-      try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
-    }, 60);
   }
 
   function hide() {
@@ -459,7 +449,6 @@ window.PosKeyboard = (() => {
     kbdEl.setAttribute('aria-label', 'Touchscreen Keyboard');
     document.body.appendChild(kbdEl);
 
-    // Strictly isolate ALL pointer/mouse events inside keyboard so taps never bubble or steal focus
     kbdEl.addEventListener('pointerdown', e => {
       e.preventDefault();
       e.stopPropagation();
@@ -495,17 +484,15 @@ window.PosKeyboard = (() => {
       });
     });
 
-    // Floating fallback toggle (hidden whenever page has an inline [data-osk-toggle] header button)
     toggleBtn = document.createElement('button');
     toggleBtn.type = 'button';
     toggleBtn.className = 'pos-osk-fab no-print';
-    toggleBtn.title = 'Toggle in-app touchscreen keyboard';
+    toggleBtn.title = 'Toggle optional in-app touchscreen keyboard';
     toggleBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); });
     toggleBtn.addEventListener('click', e => { e.stopPropagation(); toggleEnabled(); });
     document.body.appendChild(toggleBtn);
     updateToggleBtn();
 
-    // Delegate inline header toggle buttons
     document.addEventListener('click', e => {
       const btn = e.target.closest('[data-osk-toggle]');
       if (btn) {
@@ -515,19 +502,24 @@ window.PosKeyboard = (() => {
       }
     });
 
-    // Open keyboard when focusing any editable field
     document.addEventListener('focusin', e => {
-      if (isEditableField(e.target)) {
+      if (enabled && isEditableField(e.target)) {
         showFor(e.target);
       }
     });
 
-    // Keep preview synced if physical keyboard is used simultaneously
-    document.addEventListener('input', e => {
-      if (e.target === activeInput && isVisible) updatePreview();
+    // Re-open if user taps an already-focused input while keypad is enabled
+    document.addEventListener('pointerdown', e => {
+      if (!enabled) return;
+      if (isEditableField(e.target) && !isVisible) {
+        showFor(e.target);
+      }
     });
 
-    // Close keyboard ONLY when tapping genuinely outside keyboard, toggles, and editable inputs
+    document.addEventListener('input', e => {
+      if (enabled && e.target === activeInput && isVisible) updatePreview();
+    });
+
     document.addEventListener('pointerdown', e => {
       if (!isVisible) return;
       const path = typeof e.composedPath === 'function' ? e.composedPath() : [];

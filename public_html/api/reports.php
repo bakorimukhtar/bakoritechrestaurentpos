@@ -13,6 +13,7 @@ declare(strict_types=1);
 require __DIR__ . '/_bootstrap.php';
 
 $session    = requireAuth($pdo);
+requireRole($session, ['admin', 'manager']);
 $businessId = (int) $session['business']['id'];
 
 if (getRequestMethod() !== 'GET') {
@@ -49,7 +50,7 @@ $kpiStmt = $pdo->prepare(
      FROM orders
      WHERE business_id = ?
        AND payment_status IN ('paid','partially_refunded','refunded')
-       AND COALESCE(paid_at, opened_at) BETWEEN ? AND ?"
+       AND paid_at BETWEEN ? AND ?"
 );
 $kpiStmt->execute([$businessId, $startTs, $endTs]);
 $kpi = $kpiStmt->fetch() ?: [];
@@ -62,7 +63,7 @@ $itemsSoldStmt = $pdo->prepare(
      WHERE o.business_id = ?
        AND o.payment_status IN ('paid','partially_refunded','refunded')
        AND oi.status <> 'cancelled'
-       AND COALESCE(o.paid_at, o.opened_at) BETWEEN ? AND ?"
+       AND o.paid_at BETWEEN ? AND ?"
 );
 $itemsSoldStmt->execute([$businessId, $startTs, $endTs]);
 $itemsSold = (int) $itemsSoldStmt->fetchColumn();
@@ -93,13 +94,13 @@ $avgOrder     = $orderCount > 0 ? round($grossSales / $orderCount, 2) : 0.0;
 
 // 2. Daily Sales Trend
 $dailyStmt = $pdo->prepare(
-    "SELECT DATE(COALESCE(paid_at, opened_at)) AS sale_date,
+    "SELECT DATE(paid_at) AS sale_date,
             COUNT(*) AS order_count,
             COALESCE(SUM(total_amount), 0) AS gross_sales
      FROM orders
      WHERE business_id = ?
        AND payment_status IN ('paid','partially_refunded','refunded')
-       AND COALESCE(paid_at, opened_at) BETWEEN ? AND ?
+       AND paid_at BETWEEN ? AND ?
      GROUP BY sale_date
      ORDER BY sale_date ASC"
 );
@@ -112,13 +113,13 @@ $dailySales = array_map(static fn(array $r): array => [
 
 // 3. Hourly Sales Breakdown
 $hourlyStmt = $pdo->prepare(
-    "SELECT HOUR(COALESCE(paid_at, opened_at)) AS sale_hour,
+    "SELECT HOUR(paid_at) AS sale_hour,
             COUNT(*) AS order_count,
             COALESCE(SUM(total_amount), 0) AS gross_sales
      FROM orders
      WHERE business_id = ?
        AND payment_status IN ('paid','partially_refunded','refunded')
-       AND COALESCE(paid_at, opened_at) BETWEEN ? AND ?
+       AND paid_at BETWEEN ? AND ?
      GROUP BY sale_hour
      ORDER BY sale_hour ASC"
 );
@@ -137,7 +138,7 @@ $payStmt = $pdo->prepare(
      INNER JOIN orders o ON o.id = p.order_id
      WHERE p.business_id = ?
        AND o.payment_status IN ("paid","partially_refunded","refunded")
-       AND COALESCE(o.paid_at, o.opened_at) BETWEEN ? AND ?
+       AND o.paid_at BETWEEN ? AND ?
      GROUP BY p.method
      ORDER BY total_amount DESC'
 );
@@ -154,7 +155,7 @@ $typeStmt = $pdo->prepare(
      FROM orders
      WHERE business_id = ?
        AND payment_status IN ('paid','partially_refunded','refunded')
-       AND COALESCE(paid_at, opened_at) BETWEEN ? AND ?
+       AND paid_at BETWEEN ? AND ?
      GROUP BY order_type
      ORDER BY gross_sales DESC"
 );
@@ -175,7 +176,7 @@ $topItemsStmt = $pdo->prepare(
      WHERE o.business_id = ?
        AND o.payment_status IN ('paid','partially_refunded','refunded')
        AND oi.status <> 'cancelled'
-       AND COALESCE(o.paid_at, o.opened_at) BETWEEN ? AND ?
+       AND o.paid_at BETWEEN ? AND ?
      GROUP BY oi.menu_item_id, oi.item_name
      ORDER BY revenue DESC, quantity_sold DESC
      LIMIT 15"
@@ -200,7 +201,7 @@ $catStmt = $pdo->prepare(
      WHERE o.business_id = ?
        AND o.payment_status IN ('paid','partially_refunded','refunded')
        AND oi.status <> 'cancelled'
-       AND COALESCE(o.paid_at, o.opened_at) BETWEEN ? AND ?
+       AND o.paid_at BETWEEN ? AND ?
      GROUP BY category_name
      ORDER BY revenue DESC"
 );
@@ -220,7 +221,7 @@ $staffStmt = $pdo->prepare(
      INNER JOIN users u ON u.id = o.cashier_id
      WHERE o.business_id = ?
        AND o.payment_status IN ('paid','partially_refunded','refunded')
-       AND COALESCE(o.paid_at, o.opened_at) BETWEEN ? AND ?
+       AND o.paid_at BETWEEN ? AND ?
      GROUP BY o.cashier_id, staff_name, u.role
      ORDER BY gross_sales DESC"
 );

@@ -48,7 +48,7 @@ function fetchCategories(PDO $pdo, int $businessId, bool $onlyActive = false): a
     ], $rows);
 }
 
-function fetchItems(PDO $pdo, int $businessId, array $filters = []): array
+function fetchItems(PDO $pdo, int $businessId, array $filters = [], bool $includeCost = true): array
 {
     $where  = ['i.business_id = ?'];
     $params = [$businessId];
@@ -88,13 +88,15 @@ function fetchItems(PDO $pdo, int $businessId, array $filters = []): array
         'sku'           => (string) ($r['sku'] ?? ''),
         'description'   => (string) ($r['description'] ?? ''),
         'price'         => (float) $r['price'],
-        'cost_price'    => (float) $r['cost_price'],
+        'cost_price'    => $includeCost ? (float) $r['cost_price'] : 0.0,
         'image_path'    => $r['image_path'] !== null ? (string) $r['image_path'] : '',
         'is_available'  => (bool) $r['is_available'],
         'is_taxable'    => (bool) $r['is_taxable'],
         'sort_order'    => (int) $r['sort_order'],
     ], $rows);
 }
+
+$isManager = in_array(strtolower((string) $session['user']['role']), ['admin', 'manager'], true);
 
 if ($method === 'GET') {
     if ($action === 'categories') {
@@ -107,7 +109,7 @@ if ($method === 'GET') {
     if ($action === 'items') {
         jsonResponse([
             'success' => true,
-            'items'   => fetchItems($pdo, $businessId, $_GET),
+            'items'   => fetchItems($pdo, $businessId, $_GET, $isManager),
         ]);
     }
 
@@ -151,7 +153,7 @@ if ($method === 'GET') {
     jsonResponse([
         'success'    => true,
         'categories' => fetchCategories($pdo, $businessId, !empty($_GET['only_active'])),
-        'items'      => fetchItems($pdo, $businessId, $_GET),
+        'items'      => fetchItems($pdo, $businessId, $_GET, $isManager),
     ]);
 }
 

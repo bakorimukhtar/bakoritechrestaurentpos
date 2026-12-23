@@ -1,6 +1,6 @@
 'use strict';
 
-const { getDb } = require('../db');
+const { getDb, runInTransaction } = require('../db');
 const h = require('../helpers');
 
 const VALID_ROLES = ['admin', 'manager', 'cashier', 'waiter', 'kitchen'];
@@ -257,17 +257,54 @@ function handleSettings(req, res, method, query, fields, files) {
       }
     }
 
+    if (action === 'toggle_user_status') {
+      const id = Number(fields.id || 0);
+      if (id <= 0) throw new h.ApiError(422, 'Valid user ID is required.');
+      const target = db.prepare('SELECT id, role, is_active FROM users WHERE id = ? AND business_id = ? LIMIT 1').get(id, businessId);
+      if (!target) throw new h.ApiError(404, 'User not found.');
+      if (String(target.role).toLowerCase() === 'admin' && currentRole !== 'admin') {
+        throw new h.ApiError(403, 'Only an Administrator can change an Administrator status.');
+      }
+      const nextActive = fields.is_active !== undefined ? (h.toBool(fields.is_active) ? 1 : 0) : (Number(target.is_active) ? 0 : 1);
+      if (id === currentUid && nextActive === 0) throw new h.ApiError(409, 'You cannot deactivate your own active account.');
+      if (String(target.role).toLowerCase() === 'admin' && nextActive === 0) {
+        const cnt = db.prepare("SELECT COUNT(*) AS c FROM users WHERE business_id = ? AND role = 'admin' AND is_active = 1").get(businessId);
+        if (Number(cnt.c) <= 1) throw new h.ApiError(409, 'At least one active Administrator must remain.');
+      }
+      db.prepare('UPDATE users SET is_active = ?, updated_at = ? WHERE id = ? AND business_id = ?')
+        .run(nextActive, h.localTimestamp(), id, businessId);
+      return h.sendJson(res, {
+        success: true,
+        is_active: Boolean(nextActive),
+        message: nextActive ? 'Staff account activated.' : 'Staff account marked inactive.',
+      });
+    }
+
     if (action === 'delete_user') {
       h.requireRole(session, ['admin']);
       const id = Number(fields.id || 0);
+      const force = h.toBool(fields.force, false);
       if (id <= 0) throw new h.ApiError(422, 'Valid user ID is required.');
       if (id === currentUid) throw new h.ApiError(409, 'You cannot delete your own account.');
+      const target = db.prepare('SELECT id, role FROM users WHERE id = ? AND business_id = ? LIMIT 1').get(id, businessId);
+      if (!target) throw new h.ApiError(404, 'User not found.');
+      if (String(target.role).toLowerCase() === 'admin') {
+        const cnt = db.prepare("SELECT COUNT(*) AS c FROM users WHERE business_id = ? AND role = 'admin' AND is_active = 1").get(businessId);
+        if (Number(cnt.c) <= 1) throw new h.ApiError(409, 'Cannot delete the last active Administrator.');
+      }
       try {
-        db.prepare('DELETE FROM users WHERE id = ? AND business_id = ?').run(id, businessId);
+        runInTransaction(conn => {
+          if (force) {
+            conn.prepare('UPDATE orders SET cashier_id = ? WHERE cashier_id = ? AND business_id = ?').run(currentUid, id, businessId);
+            conn.prepare('UPDATE order_payments SET processed_by = ? WHERE processed_by = ? AND business_id = ?').run(currentUid, id, businessId);
+            conn.prepare('UPDATE refunds SET processed_by = ? WHERE processed_by = ? AND business_id = ?').run(currentUid, id, businessId);
+          }
+          conn.prepare('DELETE FROM users WHERE id = ? AND business_id = ?').run(id, businessId);
+        });
         return h.sendJson(res, { success: true, message: 'Staff account deleted.' });
       } catch (err) {
         if (String(err.message).includes('FOREIGN KEY')) {
-          throw new h.ApiError(409, 'This user has recorded sales or refunds and cannot be deleted. Deactivate the account instead.');
+          throw new h.ApiError(409, 'This user has recorded sales or refunds. Deactivate the account instead.');
         }
         throw err;
       }

@@ -403,26 +403,84 @@ if ($method === 'POST') {
         }
     }
 
+    // ---------- TOGGLE STAFF ACTIVE STATUS ----------
+    if ($action === 'toggle_user_status') {
+        $id = (int) ($input['id'] ?? 0);
+        if ($id <= 0) {
+            jsonResponse(['success' => false, 'message' => 'Valid user ID is required.'], 422);
+        }
+        $chk = $pdo->prepare('SELECT id, role, is_active FROM users WHERE id = ? AND business_id = ? LIMIT 1');
+        $chk->execute([$id, $businessId]);
+        $target = $chk->fetch();
+        if (!$target) {
+            jsonResponse(['success' => false, 'message' => 'User not found.'], 404);
+        }
+        if (strtolower((string) $target['role']) === 'admin' && $currentRole !== 'admin') {
+            jsonResponse(['success' => false, 'message' => 'Only an Administrator can change an Administrator status.'], 403);
+        }
+        $nextActive = array_key_exists('is_active', $input)
+            ? (int) filter_var($input['is_active'], FILTER_VALIDATE_BOOLEAN)
+            : ((int) $target['is_active'] === 1 ? 0 : 1);
+        if ($id === $currentUid && $nextActive === 0) {
+            jsonResponse(['success' => false, 'message' => 'You cannot deactivate your own active account.'], 409);
+        }
+        if (strtolower((string) $target['role']) === 'admin' && $nextActive === 0) {
+            $admCount = (int) $pdo->query("SELECT COUNT(*) FROM users WHERE business_id = {$businessId} AND role = 'admin' AND is_active = 1")->fetchColumn();
+            if ($admCount <= 1) {
+                jsonResponse(['success' => false, 'message' => 'At least one active Administrator must remain.'], 409);
+            }
+        }
+        $upd = $pdo->prepare('UPDATE users SET is_active = ? WHERE id = ? AND business_id = ?');
+        $upd->execute([$nextActive, $id, $businessId]);
+        jsonResponse([
+            'success'   => true,
+            'is_active' => (bool) $nextActive,
+            'message'   => $nextActive ? 'Staff account activated.' : 'Staff account marked inactive.',
+        ]);
+    }
+
     // ---------- DELETE STAFF USER ----------
     if ($action === 'delete_user') {
         requireRole($session, ['admin']);
-        $id = (int) ($input['id'] ?? 0);
+        $id    = (int) ($input['id'] ?? 0);
+        $force = !empty($input['force']) && filter_var($input['force'], FILTER_VALIDATE_BOOLEAN);
         if ($id <= 0) {
             jsonResponse(['success' => false, 'message' => 'Valid user ID is required.'], 422);
         }
         if ($id === $currentUid) {
             jsonResponse(['success' => false, 'message' => 'You cannot delete your own account.'], 409);
         }
+        $chk = $pdo->prepare('SELECT id, role FROM users WHERE id = ? AND business_id = ? LIMIT 1');
+        $chk->execute([$id, $businessId]);
+        $target = $chk->fetch();
+        if (!$target) {
+            jsonResponse(['success' => false, 'message' => 'User not found.'], 404);
+        }
+        if (strtolower((string) $target['role']) === 'admin') {
+            $admCount = (int) $pdo->query("SELECT COUNT(*) FROM users WHERE business_id = {$businessId} AND role = 'admin' AND is_active = 1")->fetchColumn();
+            if ($admCount <= 1) {
+                jsonResponse(['success' => false, 'message' => 'Cannot delete the last active Administrator.'], 409);
+            }
+        }
 
         try {
-            $stmt = $pdo->prepare('DELETE FROM users WHERE id = ? AND business_id = ?');
-            $stmt->execute([$id, $businessId]);
+            $pdo->beginTransaction();
+            if ($force) {
+                $pdo->prepare('UPDATE orders SET cashier_id = ? WHERE cashier_id = ? AND business_id = ?')->execute([$currentUid, $id, $businessId]);
+                $pdo->prepare('UPDATE order_payments SET processed_by = ? WHERE processed_by = ? AND business_id = ?')->execute([$currentUid, $id, $businessId]);
+                $pdo->prepare('UPDATE refunds SET processed_by = ? WHERE processed_by = ? AND business_id = ?')->execute([$currentUid, $id, $businessId]);
+            }
+            $pdo->prepare('DELETE FROM users WHERE id = ? AND business_id = ?')->execute([$id, $businessId]);
+            $pdo->commit();
             jsonResponse(['success' => true, 'message' => 'Staff account deleted.']);
         } catch (PDOException $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             if ((int) $e->getCode() === 23000) {
                 jsonResponse([
                     'success' => false,
-                    'message' => 'This user has recorded sales or refunds and cannot be deleted. Deactivate the account instead.',
+                    'message' => 'This user has recorded sales or refunds. Deactivate the account instead.',
                 ], 409);
             }
             throw $e;

@@ -5,6 +5,7 @@ const h = require('../helpers');
 
 function handleReports(req, res, method, query) {
   const session = h.requireAuth(req);
+  h.requireRole(session, ['admin', 'manager']);
   const businessId = session.business.id;
   if (method !== 'GET') throw new h.ApiError(405, 'Only GET requests are supported on reports.');
 
@@ -37,7 +38,7 @@ function handleReports(req, res, method, query) {
      FROM orders
      WHERE business_id = ?
        AND payment_status IN ('paid','partially_refunded','refunded')
-       AND COALESCE(paid_at, opened_at) BETWEEN ? AND ?`
+       AND paid_at BETWEEN ? AND ?`
   ).get(businessId, startTs, endTs) || {};
 
   const itemsSoldRow = db.prepare(
@@ -47,7 +48,7 @@ function handleReports(req, res, method, query) {
      WHERE o.business_id = ?
        AND o.payment_status IN ('paid','partially_refunded','refunded')
        AND oi.status <> 'cancelled'
-       AND COALESCE(o.paid_at, o.opened_at) BETWEEN ? AND ?`
+       AND o.paid_at BETWEEN ? AND ?`
   ).get(businessId, startTs, endTs) || { items_sold: 0 };
 
   const refRow = db.prepare(
@@ -65,13 +66,13 @@ function handleReports(req, res, method, query) {
   const avgOrder = orderCount > 0 ? h.round2(grossSales / orderCount) : 0;
 
   const dailySales = db.prepare(
-    `SELECT substr(COALESCE(paid_at, opened_at), 1, 10) AS sale_date,
+    `SELECT substr(paid_at, 1, 10) AS sale_date,
             COUNT(*) AS order_count,
             COALESCE(SUM(total_amount), 0) AS gross_sales
      FROM orders
      WHERE business_id = ?
        AND payment_status IN ('paid','partially_refunded','refunded')
-       AND COALESCE(paid_at, opened_at) BETWEEN ? AND ?
+       AND paid_at BETWEEN ? AND ?
      GROUP BY sale_date
      ORDER BY sale_date ASC`
   ).all(businessId, startTs, endTs).map(r => ({
@@ -81,13 +82,13 @@ function handleReports(req, res, method, query) {
   }));
 
   const hourlySales = db.prepare(
-    `SELECT CAST(substr(COALESCE(paid_at, opened_at), 12, 2) AS INTEGER) AS sale_hour,
+    `SELECT CAST(substr(paid_at, 12, 2) AS INTEGER) AS sale_hour,
             COUNT(*) AS order_count,
             COALESCE(SUM(total_amount), 0) AS gross_sales
      FROM orders
      WHERE business_id = ?
        AND payment_status IN ('paid','partially_refunded','refunded')
-       AND COALESCE(paid_at, opened_at) BETWEEN ? AND ?
+       AND paid_at BETWEEN ? AND ?
      GROUP BY sale_hour
      ORDER BY sale_hour ASC`
   ).all(businessId, startTs, endTs).map(r => ({
@@ -103,7 +104,7 @@ function handleReports(req, res, method, query) {
      INNER JOIN orders o ON o.id = p.order_id
      WHERE p.business_id = ?
        AND o.payment_status IN ('paid','partially_refunded','refunded')
-       AND COALESCE(o.paid_at, o.opened_at) BETWEEN ? AND ?
+       AND o.paid_at BETWEEN ? AND ?
      GROUP BY p.method
      ORDER BY total_amount DESC`
   ).all(businessId, startTs, endTs).map(r => ({
@@ -117,7 +118,7 @@ function handleReports(req, res, method, query) {
      FROM orders
      WHERE business_id = ?
        AND payment_status IN ('paid','partially_refunded','refunded')
-       AND COALESCE(paid_at, opened_at) BETWEEN ? AND ?
+       AND paid_at BETWEEN ? AND ?
      GROUP BY order_type
      ORDER BY gross_sales DESC`
   ).all(businessId, startTs, endTs).map(r => ({
@@ -135,7 +136,7 @@ function handleReports(req, res, method, query) {
      WHERE o.business_id = ?
        AND o.payment_status IN ('paid','partially_refunded','refunded')
        AND oi.status <> 'cancelled'
-       AND COALESCE(o.paid_at, o.opened_at) BETWEEN ? AND ?
+       AND o.paid_at BETWEEN ? AND ?
      GROUP BY oi.menu_item_id, oi.item_name
      ORDER BY revenue DESC, quantity_sold DESC
      LIMIT 15`
@@ -157,7 +158,7 @@ function handleReports(req, res, method, query) {
      WHERE o.business_id = ?
        AND o.payment_status IN ('paid','partially_refunded','refunded')
        AND oi.status <> 'cancelled'
-       AND COALESCE(o.paid_at, o.opened_at) BETWEEN ? AND ?
+       AND o.paid_at BETWEEN ? AND ?
      GROUP BY category_name
      ORDER BY revenue DESC`
   ).all(businessId, startTs, endTs).map(r => ({
@@ -174,7 +175,7 @@ function handleReports(req, res, method, query) {
      INNER JOIN users u ON u.id = o.cashier_id
      WHERE o.business_id = ?
        AND o.payment_status IN ('paid','partially_refunded','refunded')
-       AND COALESCE(o.paid_at, o.opened_at) BETWEEN ? AND ?
+       AND o.paid_at BETWEEN ? AND ?
      GROUP BY o.cashier_id, staff_name, u.role
      ORDER BY gross_sales DESC`
   ).all(businessId, startTs, endTs).map(r => ({

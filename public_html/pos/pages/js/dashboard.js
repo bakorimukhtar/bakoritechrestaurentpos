@@ -5,15 +5,15 @@
 (() => {
   const $ = id => document.getElementById(id);
 
-  // [title, hint, link, accent colour, class, SVG icon path]
+  // [title, hint, link, accent colour, class, SVG icon path, allowedRoles (null = all)]
   const TILES = [
-    ["Start selling", "Open the sales console", "console.html", "#0c0c0c", "sell", "M3 4h2l2.5 11h11L21 7H6M9 20h.01M17 20h.01"],
-    ["Reports", "Sales and performance", "reports.html", "#2563a8", "", "M4 20V10M10 20V4M16 20v-7M22 20H2"],
-    ["Transactions", "Past sales and receipts", "transactions.html", "#0f8a5f", "", "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"],
-    ["Refunds", "Return a payment", "refunds.html", "#c5362b", "", "M9 7L4 12l5 5M4 12h10a6 6 0 016 6"],
-    ["Menu", "Items and prices", "menu.html", "#b4571b", "", "M12 6c-2-2-5-2-9-1v14c4-1 7-1 9 1 2-2 5-2 9-1V5c-4-1-7-1-9 1zM12 6v14"],
-    ["Tables", "Seating and open orders", "tables.html", "#7a4bb0", "wide", "M3 9h18M5 9l-1 11M19 9l1 11M7 4h10l4 5H3z"],
-    ["Settings", "Printers, users, taxes", "settings.html", "#52625c", "wide", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4"]
+    ["Start selling", "Open the sales console", "console.html", "#0c0c0c", "sell", "M3 4h2l2.5 11h11L21 7H6M9 20h.01M17 20h.01", ["admin", "manager", "cashier", "waiter"]],
+    ["Reports", "Sales and performance", "reports.html", "#2563a8", "", "M4 20V10M10 20V4M16 20v-7M22 20H2", ["admin", "manager"]],
+    ["Transactions", "Past sales and receipts", "transactions.html", "#0f8a5f", "", "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", ["admin", "manager", "cashier"]],
+    ["Refunds", "Return a payment", "refunds.html", "#c5362b", "", "M9 7L4 12l5 5M4 12h10a6 6 0 016 6", ["admin", "manager"]],
+    ["Menu", "Items and prices", "menu.html", "#b4571b", "", "M12 6c-2-2-5-2-9-1v14c4-1 7-1 9 1 2-2 5-2 9-1V5c-4-1-7-1-9 1zM12 6v14", ["admin", "manager"]],
+    ["Tables", "Seating and open orders", "tables.html", "#7a4bb0", "wide", "M3 9h18M5 9l-1 11M19 9l1 11M7 4h10l4 5H3z", null],
+    ["Settings", "Account, printers, taxes", "settings.html", "#52625c", "wide", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4", null]
   ];
 
   function getInitials(name) {
@@ -43,15 +43,18 @@
     logoImg.src = window.PosAuth.assetUrl(business.logo_path);
   }
 
-  function renderTiles() {
+  function renderTiles(userRole) {
+    const role = String(userRole || '').toLowerCase();
     const container = $("tiles");
     container.innerHTML = "";
-    TILES.forEach(([title, hint, url, colour, cls, icon]) => {
+    TILES.forEach(([title, hint, url, colour, cls, icon, allowed]) => {
+      if (allowed && !allowed.includes(role)) return;
       const b = document.createElement("button");
       b.type = "button";
       b.className = "tile" + (cls ? " " + cls : "");
       b.style.setProperty("--c", colour);
-      b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon}"/></svg><span><strong>${title}</strong><small>${hint}</small></span>`;
+      const displayHint = (url === "settings.html" && !["admin", "manager"].includes(role)) ? "Change your password" : hint;
+      b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon}"/></svg><span><strong>${title}</strong><small>${displayHint}</small></span>`;
       b.onclick = () => { window.location.href = url; };
       container.appendChild(b);
     });
@@ -94,7 +97,7 @@
     document.title = `${business.business_name} | POS Dashboard`;
     renderLogo(business);
 
-    renderTiles();
+    renderTiles(user.role);
     tick();
     setInterval(tick, 1000);
 
