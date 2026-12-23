@@ -31,9 +31,7 @@ jobs:
         run: npm ci
 
       - name: Build Windows NSIS Setup.exe
-        run: npm run build
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win nsis --publish never
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
