@@ -187,7 +187,7 @@
     $('userFormErr').hidden = true;
     f.id.value = user ? user.id : '';
     f.username.value = user ? user.username : '';
-    f.username.disabled = Boolean(user);
+    f.username.disabled = false;
     f.first_name.value = user ? user.first_name : '';
     f.last_name.value = user ? user.last_name : '';
     f.phone.value = user ? user.phone : '';

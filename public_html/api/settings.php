@@ -340,6 +340,7 @@ if ($method === 'POST') {
             jsonResponse(['success' => false, 'message' => 'Only an Administrator can modify an Administrator account.'], 403);
         }
 
+        $username  = trim((string) ($input['username'] ?? $target['username']));
         $firstName = trim((string) ($input['first_name'] ?? $target['first_name']));
         $lastName  = trim((string) ($input['last_name'] ?? $target['last_name']));
         $phone     = trim((string) ($input['phone'] ?? $target['phone']));
@@ -349,6 +350,9 @@ if ($method === 'POST') {
         $isActive  = array_key_exists('is_active', $input) ? (int) filter_var($input['is_active'], FILTER_VALIDATE_BOOLEAN) : (int) $target['is_active'];
         $password  = (string) ($input['password'] ?? '');
 
+        if (mb_strlen($username) < 3 || mb_strlen($username) > 50 || !preg_match('/^[A-Za-z0-9._-]+$/', $username)) {
+            jsonResponse(['success' => false, 'message' => 'Username must be 3-50 characters (letters, numbers, ., _, -).'], 422);
+        }
         if ($firstName === '' || $lastName === '' || $phone === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             jsonResponse(['success' => false, 'message' => 'Enter valid name, phone, and email.'], 422);
         }
@@ -378,22 +382,22 @@ if ($method === 'POST') {
             if ($password !== '') {
                 $stmt = $pdo->prepare(
                     'UPDATE users
-                     SET first_name = ?, last_name = ?, phone = ?, email = ?, info = ?, role = ?, is_active = ?, password_hash = ?
+                     SET username = ?, first_name = ?, last_name = ?, phone = ?, email = ?, info = ?, role = ?, is_active = ?, password_hash = ?
                      WHERE id = ? AND business_id = ?'
                 );
-                $stmt->execute([$firstName, $lastName, $phone, $email, $info !== '' ? $info : null, $role, $isActive, password_hash($password, PASSWORD_DEFAULT), $id, $businessId]);
+                $stmt->execute([$username, $firstName, $lastName, $phone, $email, $info !== '' ? $info : null, $role, $isActive, password_hash($password, PASSWORD_DEFAULT), $id, $businessId]);
             } else {
                 $stmt = $pdo->prepare(
                     'UPDATE users
-                     SET first_name = ?, last_name = ?, phone = ?, email = ?, info = ?, role = ?, is_active = ?
+                     SET username = ?, first_name = ?, last_name = ?, phone = ?, email = ?, info = ?, role = ?, is_active = ?
                      WHERE id = ? AND business_id = ?'
                 );
-                $stmt->execute([$firstName, $lastName, $phone, $email, $info !== '' ? $info : null, $role, $isActive, $id, $businessId]);
+                $stmt->execute([$username, $firstName, $lastName, $phone, $email, $info !== '' ? $info : null, $role, $isActive, $id, $businessId]);
             }
             jsonResponse(['success' => true, 'message' => 'Staff account updated.']);
         } catch (PDOException $e) {
             if ((int) $e->getCode() === 23000) {
-                jsonResponse(['success' => false, 'message' => 'That email address is already in use.'], 409);
+                jsonResponse(['success' => false, 'message' => 'That username or email is already in use.'], 409);
             }
             throw $e;
         }

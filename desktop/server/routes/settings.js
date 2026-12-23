@@ -214,6 +214,7 @@ function handleSettings(req, res, method, query, fields, files) {
         throw new h.ApiError(403, 'Only an Administrator can modify an Administrator account.');
       }
 
+      const username = String(fields.username !== undefined ? fields.username : target.username).trim();
       const firstName = String(fields.first_name !== undefined ? fields.first_name : target.first_name).trim();
       const lastName = String(fields.last_name !== undefined ? fields.last_name : target.last_name).trim();
       const phone = String(fields.phone !== undefined ? fields.phone : target.phone).trim();
@@ -223,6 +224,9 @@ function handleSettings(req, res, method, query, fields, files) {
       const isActive = fields.is_active !== undefined ? (h.toBool(fields.is_active) ? 1 : 0) : Number(target.is_active);
       const password = String(fields.password || '');
 
+      if (username.length < 3 || username.length > 50 || !/^[A-Za-z0-9._-]+$/.test(username)) {
+        throw new h.ApiError(422, 'Username must be 3-50 characters (letters, numbers, ., _, -).');
+      }
       if (!firstName || !lastName || !phone || !h.isValidEmail(email)) throw new h.ApiError(422, 'Enter valid name, phone, and email.');
       if (!VALID_ROLES.includes(role)) throw new h.ApiError(422, 'Invalid role.');
       if (role === 'admin' && currentRole !== 'admin') throw new h.ApiError(403, 'Only an Administrator can assign the Administrator role.');
@@ -239,16 +243,16 @@ function handleSettings(req, res, method, query, fields, files) {
       try {
         if (password) {
           db.prepare(
-            'UPDATE users SET first_name = ?, last_name = ?, phone = ?, email = ?, info = ?, role = ?, is_active = ?, password_hash = ?, updated_at = ? WHERE id = ? AND business_id = ?'
-          ).run(firstName, lastName, phone, email, info || null, role, isActive, h.hashPassword(password), h.localTimestamp(), id, businessId);
+            'UPDATE users SET username = ?, first_name = ?, last_name = ?, phone = ?, email = ?, info = ?, role = ?, is_active = ?, password_hash = ?, updated_at = ? WHERE id = ? AND business_id = ?'
+          ).run(username, firstName, lastName, phone, email, info || null, role, isActive, h.hashPassword(password), h.localTimestamp(), id, businessId);
         } else {
           db.prepare(
-            'UPDATE users SET first_name = ?, last_name = ?, phone = ?, email = ?, info = ?, role = ?, is_active = ?, updated_at = ? WHERE id = ? AND business_id = ?'
-          ).run(firstName, lastName, phone, email, info || null, role, isActive, h.localTimestamp(), id, businessId);
+            'UPDATE users SET username = ?, first_name = ?, last_name = ?, phone = ?, email = ?, info = ?, role = ?, is_active = ?, updated_at = ? WHERE id = ? AND business_id = ?'
+          ).run(username, firstName, lastName, phone, email, info || null, role, isActive, h.localTimestamp(), id, businessId);
         }
         return h.sendJson(res, { success: true, message: 'Staff account updated.' });
       } catch (err) {
-        if (String(err.message).includes('UNIQUE')) throw new h.ApiError(409, 'That email address is already in use.');
+        if (String(err.message).includes('UNIQUE')) throw new h.ApiError(409, 'That username or email is already in use.');
         throw err;
       }
     }

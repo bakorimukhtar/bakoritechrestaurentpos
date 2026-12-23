@@ -1,8 +1,10 @@
 /**
  * public_html/pos/pages/js/keyboard.js
- * Bakori Tech Ltd - In-App Touchscreen Virtual Keyboard (QWERTY + Symbols + Numeric Keypad)
- * Uses native Popover Top-Layer so it renders cleanly ABOVE <dialog> modals too.
- * Zero external dependencies, Bakori Tech monochrome branding, responsive for touch & desktop.
+ * Bakori Tech Ltd - Conflict-Free In-App Touchscreen Keyboard
+ * - Dedicated CAPS lock key + Shift key + Symbols (!@#) + Numeric Keypad (123)
+ * - Uses native Popover Top-Layer so it renders cleanly ABOVE <dialog> modals
+ * - Strict event isolation (stopPropagation + preventDefault) so tapping keys
+ *   NEVER closes the keyboard or steals focus from inputs.
  */
 window.PosKeyboard = (() => {
   const STORAGE_KEY = 'bakori_pos_osk_enabled';
@@ -14,10 +16,12 @@ window.PosKeyboard = (() => {
   let kbdEl = null;
   let toggleBtn = null;
   let isVisible = false;
+  let lastDialogRef = null;
+  let repeatTimer = null;
+  let repeatInterval = null;
 
   const SUPPORTED_TYPES = new Set(['text', 'search', 'email', 'tel', 'password', 'number', 'url']);
 
-  // Default ON inside Desktop app or coarse-pointer touch screens; remember user toggle
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved === '0') enabled = false;
@@ -28,7 +32,7 @@ window.PosKeyboard = (() => {
   const ALPHA_ROWS = [
     ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'BACK'],
     ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
-    ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'ENTER'],
+    ['CAPS', 'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'NEXT'],
     ['SHIFT', 'z', 'x', 'c', 'v', 'b', 'n', 'm', '.', '-'],
     ['SYM', '@', 'SPACE', ',', 'CLEAR', 'HIDE']
   ];
@@ -36,7 +40,7 @@ window.PosKeyboard = (() => {
   const SYM_ROWS = [
     ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'BACK'],
     ['!', '@', '#', '$', '%', '&', '*', '(', ')', '_'],
-    ['-', '+', '=', '/', ':', ';', '"', "'", '?', 'ENTER'],
+    ['-', '+', '=', '/', ':', ';', '"', "'", '?', 'NEXT'],
     ['ABC', ',', '.', '\\', '|', '[', ']', '{', '}', '\u20A6'],
     ['ABC', '@', 'SPACE', '.com', 'CLEAR', 'HIDE']
   ];
@@ -44,7 +48,7 @@ window.PosKeyboard = (() => {
   const NUM_ROWS = [
     ['7', '8', '9', 'BACK'],
     ['4', '5', '6', 'CLEAR'],
-    ['1', '2', '3', 'ENTER'],
+    ['1', '2', '3', 'NEXT'],
     ['0', '00', '.', 'HIDE']
   ];
 
@@ -71,14 +75,14 @@ window.PosKeyboard = (() => {
         border:0;border-top:2px solid #0c0c0c;background:#141414;color:#fff;
         font-family:Montserrat,"Segoe UI",sans-serif;
         user-select:none;-webkit-user-select:none;touch-action:manipulation;
-        z-index:9999;box-shadow:0 -8px 28px rgba(0,0,0,.35);
+        z-index:9999;box-shadow:0 -8px 28px rgba(0,0,0,.38);
       }
       .pos-osk:not(:popover-open){display:none}
       .pos-osk.fallback-open{display:block!important}
 
       .pos-osk-bar{
-        max-width:940px;margin:0 auto 8px;
-        display:flex;align-items:center;justify-content:space-between;gap:10px;
+        max-width:960px;margin:0 auto 8px;
+        display:flex;align-items:center;justify-content:space-between;gap:8px;
         font-size:.78rem;color:#b5b5b5;
       }
       .pos-osk-preview{
@@ -86,15 +90,19 @@ window.PosKeyboard = (() => {
         background:#0c0c0c;border:1px solid #333;border-radius:2px;
         color:#fff;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
       }
+      .pos-osk-caps-ind{
+        padding:4px 8px;border-radius:2px;font-size:.7rem;font-weight:800;
+        background:#fff;color:#0c0c0c;letter-spacing:.04em;flex:none;
+      }
       .pos-osk-bar-btns{display:flex;gap:6px;flex:none}
       .pos-osk-bar-btn{
-        min-height:32px;padding:0 10px;border:1px solid #555;border-radius:2px;
-        background:#222;color:#fff;font-weight:700;font-size:.74rem;cursor:pointer;
+        min-height:34px;padding:0 11px;border:1px solid #555;border-radius:2px;
+        background:#222;color:#fff;font-weight:700;font-size:.75rem;cursor:pointer;
       }
       .pos-osk-bar-btn.active{background:#fff;color:#0c0c0c;border-color:#fff}
 
       .pos-osk-rows{
-        max-width:940px;margin:0 auto;
+        max-width:960px;margin:0 auto;
         display:flex;flex-direction:column;gap:6px;
       }
       .pos-osk.num-mode .pos-osk-rows,
@@ -103,25 +111,25 @@ window.PosKeyboard = (() => {
       .pos-osk-row{display:flex;gap:6px;justify-content:center}
       .pos-osk-key{
         flex:1;min-width:0;min-height:50px;padding:0 6px;
-        background:#262626;color:#fff;border:1px solid #404040;border-radius:2px;
+        background:#262626;color:#fff;border:1px solid #424242;border-radius:2px;
         font-size:1rem;font-weight:700;cursor:pointer;
         display:flex;align-items:center;justify-content:center;
         transition:background .06s,transform .05s;
       }
       .pos-osk-key:active{background:#fff;color:#0c0c0c;transform:scale(.97)}
-      .pos-osk-key.fn{background:#1b1b1b;border-color:#525252;font-size:.82rem;letter-spacing:.03em}
+      .pos-osk-key.fn{background:#1b1b1b;border-color:#545454;font-size:.8rem;letter-spacing:.03em}
       .pos-osk-key.primary{background:#fff;color:#0c0c0c;border-color:#fff;font-weight:800}
-      .pos-osk-key.active{background:#fff;color:#0c0c0c;border-color:#fff}
-      .pos-osk-key.wide{flex:1.5}
+      .pos-osk-key.active{background:#fff;color:#0c0c0c;border-color:#fff;font-weight:800}
+      .pos-osk-key.wide{flex:1.45}
       .pos-osk-key.space{flex:4.2}
 
-      body.pos-osk-open{padding-bottom:310px}
+      body.pos-osk-open{padding-bottom:320px}
 
       @media(max-width:640px){
         .pos-osk{padding:6px 4px 8px}
         .pos-osk-row{gap:4px}
         .pos-osk-key{min-height:44px;font-size:.92rem;padding:0 2px}
-        .pos-osk-key.fn{font-size:.72rem}
+        .pos-osk-key.fn{font-size:.7rem}
         .pos-osk-fab{bottom:74px;right:10px;min-height:38px;padding:0 10px}
       }
       @media print{
@@ -132,7 +140,7 @@ window.PosKeyboard = (() => {
   }
 
   function isEditableField(el) {
-    if (!el || el.disabled || el.readOnly) return false;
+    if (!el || el.nodeType !== 1 || el.disabled || el.readOnly) return false;
     if (el.dataset && el.dataset.noKeyboard === '1') return false;
     const tag = el.tagName;
     if (tag === 'TEXTAREA') return true;
@@ -152,19 +160,30 @@ window.PosKeyboard = (() => {
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
+  function keepInputFocused() {
+    if (activeInput && document.activeElement !== activeInput && document.contains(activeInput)) {
+      try { activeInput.focus({ preventScroll: true }); } catch (_) {}
+    }
+  }
+
   function insertText(str) {
-    if (!activeInput) return;
+    if (!activeInput || !document.contains(activeInput)) return;
+    keepInputFocused();
     const el = activeInput;
     const type = (el.type || 'text').toLowerCase();
     const cur = String(el.value || '');
 
-    // type="number" doesn't support selectionStart in Chromium
     if (type === 'number') {
       if (str === '.' && cur.includes('.')) return;
+      if (!/^[0-9.]+$/.test(str)) return;
       setNativeValue(el, cur + str);
     } else {
-      const start = el.selectionStart ?? cur.length;
-      const end = el.selectionEnd ?? cur.length;
+      let start = cur.length;
+      let end = cur.length;
+      try {
+        if (typeof el.selectionStart === 'number') start = el.selectionStart;
+        if (typeof el.selectionEnd === 'number') end = el.selectionEnd;
+      } catch (_) {}
       const maxLen = el.maxLength > 0 ? el.maxLength : Infinity;
       const next = cur.slice(0, start) + str + cur.slice(end);
       if (next.length > maxLen) return;
@@ -174,13 +193,14 @@ window.PosKeyboard = (() => {
 
     if (shifted && !capsLock) {
       shifted = false;
-      renderKeys();
+      updateKeyLabels();
     }
     updatePreview();
   }
 
   function backspace() {
-    if (!activeInput) return;
+    if (!activeInput || !document.contains(activeInput)) return;
+    keepInputFocused();
     const el = activeInput;
     const type = (el.type || 'text').toLowerCase();
     const cur = String(el.value || '');
@@ -189,8 +209,12 @@ window.PosKeyboard = (() => {
     if (type === 'number') {
       setNativeValue(el, cur.slice(0, -1));
     } else {
-      const start = el.selectionStart ?? cur.length;
-      const end = el.selectionEnd ?? cur.length;
+      let start = cur.length;
+      let end = cur.length;
+      try {
+        if (typeof el.selectionStart === 'number') start = el.selectionStart;
+        if (typeof el.selectionEnd === 'number') end = el.selectionEnd;
+      } catch (_) {}
       if (start !== end) {
         setNativeValue(el, cur.slice(0, start) + cur.slice(end));
         try { el.setSelectionRange(start, start); } catch (_) {}
@@ -202,28 +226,25 @@ window.PosKeyboard = (() => {
     updatePreview();
   }
 
-  function handleEnter() {
+  function stopRepeat() {
+    if (repeatTimer) { clearTimeout(repeatTimer); repeatTimer = null; }
+    if (repeatInterval) { clearInterval(repeatInterval); repeatInterval = null; }
+  }
+
+  function handleNext() {
     if (!activeInput) return hide();
     const el = activeInput;
     if (el.tagName === 'TEXTAREA') {
       insertText('\n');
       return;
     }
-    const form = el.form;
-    if (form) {
-      const focusables = Array.from(form.querySelectorAll('input,textarea,select,button'))
-        .filter(x => !x.disabled && !x.hidden && x.offsetParent !== null && x.type !== 'hidden');
-      const idx = focusables.indexOf(el);
-      const nextInput = focusables.slice(idx + 1).find(x => isEditableField(x));
-      if (nextInput) {
-        nextInput.focus();
-        return;
-      }
-      if (typeof form.requestSubmit === 'function') {
-        hide();
-        form.requestSubmit();
-        return;
-      }
+    const container = el.form || el.closest('dialog') || document;
+    const focusables = Array.from(container.querySelectorAll('input,textarea'))
+      .filter(x => isEditableField(x) && x.offsetParent !== null);
+    const idx = focusables.indexOf(el);
+    if (idx !== -1 && idx + 1 < focusables.length) {
+      focusables[idx + 1].focus();
+      return;
     }
     hide();
   }
@@ -237,6 +258,26 @@ window.PosKeyboard = (() => {
     pv.textContent = val ? (isPass ? '•'.repeat(val.length) : val) : `Typing: ${label}`;
   }
 
+  // Updates letter case & Shift/CAPS state IN PLACE without destroying DOM nodes!
+  function updateKeyLabels() {
+    if (!kbdEl) return;
+    const upper = shifted || capsLock;
+    const capsBadge = document.getElementById('posOskCapsInd');
+    if (capsBadge) capsBadge.hidden = !capsLock;
+
+    kbdEl.querySelectorAll('.pos-osk-key[data-key]').forEach(btn => {
+      const k = btn.dataset.key;
+      if (mode === 'alpha' && /^[a-z]$/.test(k)) {
+        btn.textContent = upper ? k.toUpperCase() : k;
+      } else if (k === 'CAPS') {
+        btn.classList.toggle('active', capsLock);
+        btn.textContent = capsLock ? 'CAPS ON' : 'CAPS';
+      } else if (k === 'SHIFT') {
+        btn.classList.toggle('active', shifted && !capsLock);
+      }
+    });
+  }
+
   function renderKeys() {
     if (!kbdEl) return;
     kbdEl.classList.toggle('num-mode', mode === 'num');
@@ -247,10 +288,12 @@ window.PosKeyboard = (() => {
     const barHtml = `
       <div class="pos-osk-bar">
         <div class="pos-osk-preview" id="posOskPreview"></div>
+        <span class="pos-osk-caps-ind" id="posOskCapsInd" ${capsLock ? '' : 'hidden'}>CAPS</span>
         <div class="pos-osk-bar-btns">
           <button type="button" class="pos-osk-bar-btn ${mode === 'num' ? 'active' : ''}" data-mode="num">123</button>
           <button type="button" class="pos-osk-bar-btn ${mode === 'alpha' ? 'active' : ''}" data-mode="alpha">ABC</button>
-          <button type="button" class="pos-osk-bar-btn" data-key="HIDE">Close</button>
+          <button type="button" class="pos-osk-bar-btn ${mode === 'sym' ? 'active' : ''}" data-mode="sym">!@#</button>
+          <button type="button" class="pos-osk-bar-btn" data-key="HIDE">Hide</button>
         </div>
       </div>`;
 
@@ -260,13 +303,14 @@ window.PosKeyboard = (() => {
           let label = raw;
           let cls = 'pos-osk-key';
           if (raw === 'BACK') { label = '⌫'; cls += ' fn wide'; }
-          else if (raw === 'ENTER') { label = 'Done'; cls += ' primary wide'; }
-          else if (raw === 'SHIFT') { label = capsLock ? 'CAPS' : 'Shift'; cls += ' fn wide' + (upper ? ' active' : ''); }
+          else if (raw === 'NEXT') { label = activeInput && activeInput.tagName === 'TEXTAREA' ? '↵' : 'Next'; cls += ' primary wide'; }
+          else if (raw === 'CAPS') { label = capsLock ? 'CAPS ON' : 'CAPS'; cls += ' fn wide' + (capsLock ? ' active' : ''); }
+          else if (raw === 'SHIFT') { label = 'Shift'; cls += ' fn wide' + (shifted && !capsLock ? ' active' : ''); }
           else if (raw === 'SYM') { label = '!@#'; cls += ' fn wide'; }
           else if (raw === 'ABC') { label = 'ABC'; cls += ' fn wide'; }
           else if (raw === 'SPACE') { label = 'Space'; cls += ' space'; }
           else if (raw === 'CLEAR') { label = 'Clear'; cls += ' fn wide'; }
-          else if (raw === 'HIDE') { label = 'Hide'; cls += ' fn wide'; }
+          else if (raw === 'HIDE') { label = 'Done'; cls += ' fn wide'; }
           else if (mode === 'alpha' && /^[a-z]$/.test(raw)) {
             label = upper ? raw.toUpperCase() : raw;
           }
@@ -281,47 +325,76 @@ window.PosKeyboard = (() => {
 
   function handleKeyPress(key) {
     if (key === 'BACK') return backspace();
-    if (key === 'CLEAR') { if (activeInput) { setNativeValue(activeInput, ''); updatePreview(); } return; }
-    if (key === 'ENTER') return handleEnter();
+    if (key === 'CLEAR') {
+      if (activeInput) { setNativeValue(activeInput, ''); updatePreview(); }
+      return;
+    }
+    if (key === 'NEXT') return handleNext();
     if (key === 'HIDE') return hide();
     if (key === 'SPACE') return insertText(' ');
     if (key === 'SYM') { mode = 'sym'; renderKeys(); return; }
     if (key === 'ABC') { mode = 'alpha'; renderKeys(); return; }
+    if (key === 'CAPS') {
+      capsLock = !capsLock;
+      shifted = false;
+      updateKeyLabels();
+      return;
+    }
     if (key === 'SHIFT') {
-      if (!shifted && !capsLock) shifted = true;
-      else if (shifted && !capsLock) { capsLock = true; shifted = false; }
-      else { capsLock = false; shifted = false; }
-      renderKeys();
+      if (capsLock) {
+        capsLock = false;
+        shifted = false;
+      } else {
+        shifted = !shifted;
+      }
+      updateKeyLabels();
       return;
     }
     const ch = (mode === 'alpha' && (shifted || capsLock) && /^[a-z]$/.test(key)) ? key.toUpperCase() : key;
     insertText(ch);
   }
 
+  function getOpenTopDialog() {
+    const dialogs = document.querySelectorAll('dialog[open]');
+    return dialogs.length ? dialogs[dialogs.length - 1] : null;
+  }
+
   function showFor(el) {
     if (!enabled || !isEditableField(el)) return;
+    const prevInput = activeInput;
     activeInput = el;
+
     const t = (el.type || 'text').toLowerCase();
-    mode = (t === 'number' || t === 'tel') ? 'num' : 'alpha';
-    shifted = false;
-    capsLock = false;
-    renderKeys();
+    const desiredMode = (t === 'number' || t === 'tel') ? 'num' : 'alpha';
+    const modeChanged = desiredMode !== mode || !isVisible || (prevInput && prevInput.tagName !== el.tagName);
+
+    if (prevInput !== el) {
+      shifted = false;
+    }
+    mode = desiredMode;
+    if (modeChanged) renderKeys();
+    else updatePreview();
+
+    const currentDialog = getOpenTopDialog();
+    const needPromote = !isVisible || currentDialog !== lastDialogRef;
+    lastDialogRef = currentDialog;
 
     if (!isVisible) {
       isVisible = true;
       document.body.classList.add('pos-osk-open');
     }
 
-    // Re-invoke popover so it ALWAYS layers above any newly opened <dialog>.showModal()!
-    if (typeof kbdEl.showPopover === 'function') {
-      try {
-        if (kbdEl.matches(':popover-open')) kbdEl.hidePopover();
-        kbdEl.showPopover();
-      } catch (_) {
+    if (needPromote) {
+      if (typeof kbdEl.showPopover === 'function') {
+        try {
+          if (kbdEl.matches(':popover-open')) kbdEl.hidePopover();
+          kbdEl.showPopover();
+        } catch (_) {
+          kbdEl.classList.add('fallback-open');
+        }
+      } else {
         kbdEl.classList.add('fallback-open');
       }
-    } else {
-      kbdEl.classList.add('fallback-open');
     }
 
     setTimeout(() => {
@@ -330,7 +403,9 @@ window.PosKeyboard = (() => {
   }
 
   function hide() {
+    stopRepeat();
     isVisible = false;
+    lastDialogRef = null;
     document.body.classList.remove('pos-osk-open');
     if (kbdEl) {
       kbdEl.classList.remove('fallback-open');
@@ -384,55 +459,81 @@ window.PosKeyboard = (() => {
     kbdEl.setAttribute('aria-label', 'Touchscreen Keyboard');
     document.body.appendChild(kbdEl);
 
-    // Prevent stealing focus from active input when tapping keys
+    // Strictly isolate ALL pointer/mouse events inside keyboard so taps never bubble or steal focus
     kbdEl.addEventListener('pointerdown', e => {
       e.preventDefault();
+      e.stopPropagation();
+
       const modeBtn = e.target.closest('[data-mode]');
       if (modeBtn) {
         mode = modeBtn.dataset.mode;
         renderKeys();
         return;
       }
+
       const keyBtn = e.target.closest('[data-key]');
       if (keyBtn) {
-        handleKeyPress(keyBtn.dataset.key);
+        const key = keyBtn.dataset.key;
+        handleKeyPress(key);
+        if (key === 'BACK') {
+          stopRepeat();
+          repeatTimer = setTimeout(() => {
+            repeatInterval = setInterval(backspace, 65);
+          }, 420);
+        }
       }
     });
 
-    // Floating fallback toggle button (auto-hidden when page has an inline [data-osk-toggle] header button)
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(evt => {
+      kbdEl.addEventListener(evt, stopRepeat);
+    });
+
+    ['mousedown', 'click'].forEach(evt => {
+      kbdEl.addEventListener(evt, e => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    });
+
+    // Floating fallback toggle (hidden whenever page has an inline [data-osk-toggle] header button)
     toggleBtn = document.createElement('button');
     toggleBtn.type = 'button';
     toggleBtn.className = 'pos-osk-fab no-print';
     toggleBtn.title = 'Toggle in-app touchscreen keyboard';
-    toggleBtn.addEventListener('click', toggleEnabled);
+    toggleBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); });
+    toggleBtn.addEventListener('click', e => { e.stopPropagation(); toggleEnabled(); });
     document.body.appendChild(toggleBtn);
     updateToggleBtn();
 
-    // Delegate clicks on any inline [data-osk-toggle] header buttons (including dynamically rendered ones)
+    // Delegate inline header toggle buttons
     document.addEventListener('click', e => {
       const btn = e.target.closest('[data-osk-toggle]');
       if (btn) {
         e.preventDefault();
+        e.stopPropagation();
         toggleEnabled();
       }
     });
 
-    // Auto-open on input focus
+    // Open keyboard when focusing any editable field
     document.addEventListener('focusin', e => {
       if (isEditableField(e.target)) {
         showFor(e.target);
       }
     });
 
-    // Sync preview if hardware keyboard types
+    // Keep preview synced if physical keyboard is used simultaneously
     document.addEventListener('input', e => {
       if (e.target === activeInput && isVisible) updatePreview();
     });
 
-    // Tap outside inputs & keyboard to hide
+    // Close keyboard ONLY when tapping genuinely outside keyboard, toggles, and editable inputs
     document.addEventListener('pointerdown', e => {
       if (!isVisible) return;
-      if (kbdEl.contains(e.target) || toggleBtn.contains(e.target)) return;
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      if (path.includes(kbdEl) || kbdEl.contains(e.target)) return;
+      if (toggleBtn && (path.includes(toggleBtn) || toggleBtn.contains(e.target))) return;
+      if (e.target.closest && e.target.closest('[data-osk-toggle]')) return;
       if (isEditableField(e.target)) return;
       hide();
     });
