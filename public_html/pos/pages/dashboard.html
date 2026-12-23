@@ -7,7 +7,12 @@
 <link rel="icon" href="../../assets/icon.png">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
-*{box-sizing:border-box;margin:0;padding:0}
+*{box-sizing:border-box;margin:0;padding:0;scrollbar-width:thin;scrollbar-color:#b5b5b0 transparent}
+*::-webkit-scrollbar{width:6px;height:6px}
+*::-webkit-scrollbar-button{display:none;width:0;height:0}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{background:#b8b8b3;border-radius:2px}
+*::-webkit-scrollbar-thumb:hover{background:#0c0c0c}
 html,body{height:100%}
 body{font-family:Montserrat,"Segoe UI",sans-serif;background:#f2f2f0;color:#0c0c0c;display:flex;flex-direction:column;user-select:none;-webkit-tap-highlight-color:transparent;transition:opacity .15s ease}
 body.auth-loading{opacity:0;pointer-events:none}
@@ -95,6 +100,5 @@ footer{text-align:center;padding:0 0 12px;color:#5c5c5c;font-size:.85rem}
 </dialog>
 <script src="js/auth.js"></script>
 <script src="js/dashboard.js"></script>
-<script src="js/keyboard.js"></script>
 </body>
 </html>

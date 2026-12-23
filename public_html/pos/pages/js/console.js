@@ -137,7 +137,7 @@
             <div class="mcard-cat">${esc(it.category_name)}</div>
             <div class="mcard-name">${esc(it.name)}</div>
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+          <div class="mcard-foot">
             <span class="mcard-price">${esc(money(it.price))}</span>
             ${it.is_available ? '' : '<span class="badge red">Sold out</span>'}
           </div>
@@ -505,10 +505,53 @@
     renderTablesSelect();
   }
 
+  function initConsoleHeader(sess) {
+    const { business, user } = sess;
+    document.title = `${business.business_name} | Sales Console`;
+    $('conBizName').textContent = business.business_name;
+    $('conCashier').textContent = `${user.full_name || user.username} • ${user.role_label || window.PosAuth.formatRole(user.role)}`;
+
+    const logoHost = $('conLogo');
+    const initials = (business.business_name || 'POS').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || 'POS';
+    if (business.logo_path) {
+      const img = document.createElement('img');
+      img.alt = business.business_name;
+      img.src = window.PosAuth.assetUrl(business.logo_path);
+      img.onerror = () => { logoHost.innerHTML = `<span class="con-logo-fb">${esc(initials)}</span>`; };
+      logoHost.innerHTML = '';
+      logoHost.appendChild(img);
+    } else {
+      logoHost.innerHTML = `<span class="con-logo-fb">${esc(initials)}</span>`;
+    }
+
+    const tick = () => {
+      $('conClock').textContent = new Date().toLocaleTimeString('en-NG', {
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+      });
+    };
+    tick();
+    setInterval(tick, 1000);
+
+    $('closeConsoleBtn').onclick = () => {
+      if (cart.length > 0 && !editingOrderId) {
+        $('leaveConsoleModal').showModal();
+      } else {
+        window.location.href = 'dashboard.html';
+      }
+    };
+    $('stayConsoleBtn').onclick = () => $('leaveConsoleModal').close();
+    $('confirmLeaveBtn').onclick = () => { window.location.href = 'dashboard.html'; };
+
+    if (window.PosKeyboard && window.PosKeyboard.syncToggles) {
+      window.PosKeyboard.syncToggles();
+    }
+    document.body.classList.remove('auth-loading');
+  }
+
   async function init() {
     session = await window.PosAuth.requireAuth();
     if (!session) return;
-    window.PosNav.init(session, 'Sales Console');
+    initConsoleHeader(session);
 
     // Bind events
     $('menuSearch').addEventListener('input', renderMenuGrid);

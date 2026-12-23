@@ -102,6 +102,7 @@ window.PosNav = (() => {
             </a>
           </div>
           <div class="ph-right">
+            <button type="button" class="ph-kbd-btn" data-osk-toggle title="Toggle touchscreen keyboard"></button>
             <div class="ph-clock" id="phClock"></div>
             <div class="ph-user">
               <b>${esc(user.full_name || user.username)}</b>
@@ -194,6 +195,9 @@ window.PosNav = (() => {
       await window.PosAuth.logout();
     });
 
+    if (window.PosKeyboard && window.PosKeyboard.syncToggles) {
+      window.PosKeyboard.syncToggles();
+    }
     document.body.classList.remove('auth-loading');
   }
 

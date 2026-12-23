@@ -340,12 +340,37 @@ window.PosKeyboard = (() => {
     }
   }
 
-  function updateToggleBtn() {
-    if (!toggleBtn) return;
-    toggleBtn.classList.toggle('off', !enabled);
-    toggleBtn.innerHTML = `
+  function renderToggleHtml() {
+    return `
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="1"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8"/></svg>
       <span>${enabled ? 'Keypad: ON' : 'Keypad: OFF'}</span>`;
+  }
+
+  function syncInlineToggles() {
+    const inlineBtns = document.querySelectorAll('[data-osk-toggle]');
+    inlineBtns.forEach(btn => {
+      btn.classList.toggle('off', !enabled);
+      btn.innerHTML = renderToggleHtml();
+    });
+    if (toggleBtn) {
+      toggleBtn.hidden = inlineBtns.length > 0;
+    }
+  }
+
+  function updateToggleBtn() {
+    if (toggleBtn) {
+      toggleBtn.classList.toggle('off', !enabled);
+      toggleBtn.innerHTML = renderToggleHtml();
+    }
+    syncInlineToggles();
+  }
+
+  function toggleEnabled() {
+    enabled = !enabled;
+    try { localStorage.setItem(STORAGE_KEY, enabled ? '1' : '0'); } catch (_) {}
+    updateToggleBtn();
+    if (!enabled) hide();
+    else if (document.activeElement && isEditableField(document.activeElement)) showFor(document.activeElement);
   }
 
   function init() {
@@ -374,20 +399,23 @@ window.PosKeyboard = (() => {
       }
     });
 
-    // Floating quick toggle button
+    // Floating fallback toggle button (auto-hidden when page has an inline [data-osk-toggle] header button)
     toggleBtn = document.createElement('button');
     toggleBtn.type = 'button';
     toggleBtn.className = 'pos-osk-fab no-print';
     toggleBtn.title = 'Toggle in-app touchscreen keyboard';
-    toggleBtn.addEventListener('click', () => {
-      enabled = !enabled;
-      try { localStorage.setItem(STORAGE_KEY, enabled ? '1' : '0'); } catch (_) {}
-      updateToggleBtn();
-      if (!enabled) hide();
-      else if (document.activeElement && isEditableField(document.activeElement)) showFor(document.activeElement);
-    });
-    updateToggleBtn();
+    toggleBtn.addEventListener('click', toggleEnabled);
     document.body.appendChild(toggleBtn);
+    updateToggleBtn();
+
+    // Delegate clicks on any inline [data-osk-toggle] header buttons (including dynamically rendered ones)
+    document.addEventListener('click', e => {
+      const btn = e.target.closest('[data-osk-toggle]');
+      if (btn) {
+        e.preventDefault();
+        toggleEnabled();
+      }
+    });
 
     // Auto-open on input focus
     document.addEventListener('focusin', e => {
@@ -419,6 +447,7 @@ window.PosKeyboard = (() => {
   return {
     show: showFor,
     hide,
+    syncToggles: syncInlineToggles,
     setEnabled(val) {
       enabled = Boolean(val);
       try { localStorage.setItem(STORAGE_KEY, enabled ? '1' : '0'); } catch (_) {}

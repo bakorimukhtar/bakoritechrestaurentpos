@@ -8,52 +8,174 @@
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/pos.css">
 <style>
-.console-layout{display:grid;grid-template-columns:1fr 410px;gap:16px;align-items:start}
-.catalog-col{display:flex;flex-direction:column;gap:14px;min-width:0}
-.catalog-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.catalog-tools input{flex:1 1 220px}
-.cat-bar{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
-.menu-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px}
-.mcard{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:12px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;gap:10px;min-height:132px;transition:border-color .12s,transform .08s}
-.mcard:hover{border-color:var(--ink)}
-.mcard:active{transform:scale(.98)}
-.mcard.soldout{opacity:.5;cursor:not-allowed}
-.mcard-img{width:100%;height:92px;object-fit:cover;border:1px solid #e2e2de;border-radius:var(--radius);background:#f7f7f4}
-.mcard-cat{font-size:.7rem;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-muted);font-weight:700}
-.mcard-name{font-size:.95rem;font-weight:800;line-height:1.25;margin-top:2px}
-.mcard-price{font-size:1.05rem;font-weight:800;font-variant-numeric:tabular-nums;margin-top:4px}
+/* Full-Viewport Distraction-Free Sales Console */
+html,body{height:100dvh;overflow:hidden}
+body{background:#f2f2f0;display:flex;flex-direction:column}
 
-/* Ticket / Cart */
-.ticket-col{background:#fff;border:1px solid var(--border);border-radius:var(--radius);position:sticky;top:116px;display:flex;flex-direction:column;max-height:calc(100dvh - 140px)}
-.ticket-head{padding:14px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px}
-.ticket-head h3{font-size:1rem;font-weight:800}
-.ticket-meta{padding:12px 16px;border-bottom:1px solid var(--border);display:grid;gap:10px;background:var(--surface-alt)}
+/* Dedicated Slim Console Topbar (No Navigation Links) */
+.con-bar{
+  flex:none;
+  background:#0c0c0c;color:#fff;
+  border-bottom:1px solid #2b2b2b;
+  padding:8px 16px;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+}
+.con-brand{display:flex;align-items:center;gap:12px;min-width:0}
+.con-logo{
+  width:40px;height:40px;flex:none;
+  background:#fff;border:1px solid #3a3a3a;border-radius:2px;
+  display:flex;align-items:center;justify-content:center;padding:3px;overflow:hidden;
+}
+.con-logo img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.con-logo-fb{color:#0c0c0c;font-weight:800;font-size:.9rem}
+.con-titles{min-width:0}
+.con-biz{display:block;font-size:.95rem;font-weight:800;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.con-sub{display:flex;align-items:center;gap:8px;font-size:.74rem;color:#b5b5b5;margin-top:2px;white-space:nowrap}
+.con-pill{background:#222;border:1px solid #444;color:#fff;padding:1px 6px;border-radius:2px;font-size:.66rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+
+.con-tools{display:flex;align-items:center;gap:8px;flex:none}
+.con-clock{
+  font-variant-numeric:tabular-nums;font-size:.84rem;font-weight:700;color:#e4e4e4;
+  padding:0 10px;min-height:38px;display:inline-flex;align-items:center;
+  border:1px solid #333;border-radius:2px;white-space:nowrap;
+}
+.con-btn{
+  min-height:38px;padding:0 13px;border-radius:2px;font-weight:700;font-size:.82rem;
+  display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+  border:1px solid #555;background:#1a1a1a;color:#fff;
+}
+.con-btn:hover{background:#2a2a2a}
+.con-btn.close-btn{background:#fff;color:#0c0c0c;border-color:#fff;font-weight:800}
+.con-btn.close-btn:hover{background:#e6e6e2}
+.con-btn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.con-badge{
+  background:#fff;color:#0c0c0c;padding:1px 6px;border-radius:2px;
+  font-size:.74rem;font-weight:800;font-variant-numeric:tabular-nums;
+}
+
+/* Main Full-Height Split Workspace */
+.con-workspace{
+  flex:1;min-height:0;
+  display:grid;
+  grid-template-columns:1fr 420px;
+  overflow:hidden;
+}
+
+/* Left Catalog Column */
+.catalog-col{
+  min-width:0;min-height:0;
+  display:flex;flex-direction:column;
+  background:#f2f2f0;
+  border-right:1px solid #cfcfcb;
+}
+.catalog-top{
+  flex:none;
+  padding:12px 16px 10px;
+  background:#fff;
+  border-bottom:1px solid #cfcfcb;
+  display:flex;flex-direction:column;gap:10px;
+}
+.catalog-search-row{display:flex;gap:8px;align-items:center}
+.catalog-search-row input{flex:1;min-height:42px;padding:8px 12px}
+.cat-bar{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+.cat-bar .tab{min-height:36px;padding:0 12px;font-size:.8rem;flex:none}
+
+.catalog-scroll{
+  flex:1;min-height:0;
+  overflow-y:auto;
+  padding:14px 16px;
+}
+.menu-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(166px,1fr));
+  gap:12px;
+}
+.mcard{
+  background:#fff;border:1px solid #cfcfcb;border-radius:2px;
+  padding:10px;text-align:left;
+  display:flex;flex-direction:column;justify-content:space-between;gap:8px;
+  min-height:142px;transition:border-color .1s,transform .06s;
+}
+.mcard:hover{border-color:#0c0c0c}
+.mcard:active{transform:scale(.98);background:#f7f7f4}
+.mcard.soldout{opacity:.48;cursor:not-allowed}
+.mcard-img{width:100%;height:96px;object-fit:cover;border:1px solid #e5e5e1;border-radius:2px;background:#f7f7f4;display:block}
+.mcard-cat{font-size:.66rem;text-transform:uppercase;letter-spacing:.04em;color:#5c5c5c;font-weight:700;margin-top:6px}
+.mcard-name{font-size:.88rem;font-weight:800;line-height:1.22;margin-top:2px;color:#0c0c0c}
+.mcard-foot{display:flex;justify-content:space-between;align-items:center;gap:6px;padding-top:4px;border-top:1px solid #f0f0ec}
+.mcard-price{font-size:.98rem;font-weight:800;font-variant-numeric:tabular-nums;color:#0c0c0c}
+
+/* Right Ticket / Cart Column (100% Fit, Zero Overflow Clip) */
+.ticket-col{
+  min-width:0;min-height:0;
+  background:#fff;
+  display:flex;flex-direction:column;
+  overflow:hidden;
+}
+.ticket-head{
+  flex:none;
+  padding:10px 14px;
+  border-bottom:1px solid #cfcfcb;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  background:#fff;
+}
+.ticket-head h3{font-size:.98rem;font-weight:800;line-height:1.1}
+.ticket-head small{color:#5c5c5c;font-size:.74rem}
+
+.ticket-meta{
+  flex:none;
+  padding:10px 14px;
+  border-bottom:1px solid #cfcfcb;
+  background:#f8f8f6;
+  display:grid;gap:8px;
+}
 .type-switch{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.type-switch button{min-height:38px;border:1px solid var(--border);background:#fff;border-radius:var(--radius);font-size:.8rem;font-weight:700}
-.type-switch button.active{background:var(--ink);color:#fff;border-color:var(--ink)}
+.type-switch button{min-height:36px;border:1px solid #cfcfcb;background:#fff;border-radius:2px;font-size:.78rem;font-weight:700}
+.type-switch button.active{background:#0c0c0c;color:#fff;border-color:#0c0c0c}
 .meta-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.meta-row input,.meta-row select{min-height:38px;padding:6px 10px;font-size:.86rem}
-.ticket-items{flex:1;overflow-y:auto;padding:10px 16px;display:flex;flex-direction:column;gap:10px;min-height:160px}
-.tline{border-bottom:1px solid #ecece8;padding-bottom:10px;display:grid;gap:6px}
+.meta-row input,.meta-row select{min-height:36px;padding:5px 9px;font-size:.82rem}
+.notes-input{min-height:34px;padding:5px 9px;font-size:.8rem}
+
+.ticket-items{
+  flex:1;min-height:0;
+  overflow-y:auto;
+  padding:10px 14px;
+  display:flex;flex-direction:column;gap:8px;
+}
+.tline{border-bottom:1px solid #ecece8;padding-bottom:8px;display:grid;gap:6px}
 .tline-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
-.tline-name{font-weight:700;font-size:.9rem;line-height:1.25}
-.tline-sub{font-size:.76rem;color:var(--ink-muted)}
+.tline-name{font-weight:700;font-size:.86rem;line-height:1.22}
+.tline-sub{font-size:.74rem;color:#5c5c5c}
 .tline-ctrl{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.qty-box{display:inline-flex;align-items:center;border:1px solid var(--ink);border-radius:var(--radius)}
-.qty-box button{width:34px;height:34px;background:#fff;border:0;font-weight:800;font-size:1rem}
+.qty-box{display:inline-flex;align-items:center;border:1px solid #0c0c0c;border-radius:2px}
+.qty-box button{width:32px;height:30px;background:#fff;border:0;font-weight:800;font-size:.95rem}
 .qty-box button:hover{background:#ecece8}
-.qty-box span{min-width:30px;text-align:center;font-weight:800;font-size:.88rem;font-variant-numeric:tabular-nums}
-.tline-note{font-size:.76rem;color:var(--c-blue);background:transparent;border:0;text-decoration:underline;padding:2px 0}
-.tline-del{background:transparent;border:0;color:var(--c-red);font-weight:700;font-size:.78rem;padding:4px}
+.qty-box span{min-width:28px;text-align:center;font-weight:800;font-size:.84rem;font-variant-numeric:tabular-nums}
+.tline-note{font-size:.74rem;color:#2563a8;background:transparent;border:0;text-decoration:underline;padding:2px 0}
+.tline-del{background:transparent;border:0;color:#c5362b;font-weight:700;font-size:.75rem;padding:4px}
 
-.ticket-summary{padding:12px 16px;border-top:1px solid var(--border);background:var(--surface-alt);display:grid;gap:8px}
-.disc-row{display:grid;grid-template-columns:100px 1fr;gap:6px}
-.disc-row select,.disc-row input{min-height:36px;padding:4px 8px;font-size:.84rem}
-.sum-line{display:flex;justify-content:space-between;font-size:.86rem;color:var(--ink-muted)}
-.sum-line.total{font-size:1.22rem;font-weight:800;color:var(--ink);padding-top:6px;border-top:1px solid var(--border)}
-.ticket-actions{display:grid;grid-template-columns:1fr 1.4fr;gap:8px;padding:12px 16px;border-top:1px solid var(--border);background:#fff}
+.ticket-summary{
+  flex:none;
+  padding:10px 14px;
+  border-top:1px solid #cfcfcb;
+  background:#f8f8f6;
+  display:grid;gap:6px;
+}
+.disc-row{display:grid;grid-template-columns:136px 1fr;gap:8px}
+.disc-row select,.disc-row input{min-height:36px;padding:4px 8px;font-size:.82rem}
+.sum-line{display:flex;justify-content:space-between;font-size:.83rem;color:#5c5c5c}
+.sum-line.total{font-size:1.22rem;font-weight:800;color:#0c0c0c;padding-top:6px;border-top:1px solid #cfcfcb}
 
-/* Mobile Floating Cart Bar */
+.ticket-actions{
+  flex:none;
+  display:grid;grid-template-columns:1fr 1.45fr;gap:8px;
+  padding:10px 14px 12px;
+  border-top:1px solid #cfcfcb;
+  background:#fff;
+}
+.ticket-actions .btn{min-height:48px;font-size:.94rem}
+
+/* Mobile Floating Cart Bar & Drawer */
 .mobile-cart-bar{display:none}
 .ticket-close-mob{display:none}
 
@@ -68,95 +190,138 @@
 .open-order-card{border:1px solid var(--border);border-radius:var(--radius);padding:14px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;background:#fff}
 
 @media(max-width:1020px){
-  .console-layout{grid-template-columns:1fr;padding-bottom:76px}
-  .ticket-col{position:fixed;inset:0;z-index:75;max-height:100dvh;border:0;transform:translateY(100%);transition:transform .2s ease}
+  .con-clock,.con-user-txt{display:none}
+  .con-workspace{grid-template-columns:1fr}
+  .catalog-col{border-right:0}
+  .catalog-scroll{padding-bottom:84px}
+  .ticket-col{
+    position:fixed;inset:0;z-index:75;
+    transform:translateY(100%);transition:transform .2s ease;
+  }
   .ticket-col.mob-open{transform:translateY(0)}
   .ticket-close-mob{display:inline-flex}
-  .mobile-cart-bar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--ink);color:#fff;padding:12px 16px;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #333}
+  .mobile-cart-bar{
+    display:flex;position:fixed;left:0;right:0;bottom:0;z-index:50;
+    background:#0c0c0c;color:#fff;padding:10px 14px;
+    align-items:center;justify-content:space-between;gap:12px;
+    border-top:1px solid #333;
+  }
   .mobile-cart-bar strong{font-size:1.1rem;font-variant-numeric:tabular-nums}
 }
-@media(max-width:520px){
+@media(max-width:600px){
+  .con-bar{padding:8px 10px;gap:8px}
+  .con-logo{width:34px;height:34px}
+  .con-biz{font-size:.84rem}
+  .con-btn{padding:0 10px;font-size:.76rem;min-height:36px}
+  .ph-kbd-btn span{display:none}
   .menu-grid{grid-template-columns:1fr 1fr;gap:8px}
-  .mcard{min-height:112px;padding:10px}
-  .pay-methods{grid-template-columns:1fr 1fr}
+  .mcard{min-height:118px;padding:8px}
+  .mcard-img{height:76px}
 }
 </style>
 </head>
 <body class="auth-loading">
-<header id="posHeader"></header>
 
-<main class="pos-main">
-  <div class="console-layout">
-    <!-- Menu Catalog -->
-    <section class="catalog-col">
-      <div class="catalog-tools">
+<!-- Dedicated Console Topbar (No Multi-Page Nav, Direct Close Console to Dashboard) -->
+<header class="con-bar no-print">
+  <div class="con-brand">
+    <div class="con-logo" id="conLogo"></div>
+    <div class="con-titles">
+      <span class="con-biz" id="conBizName">Restaurant POS</span>
+      <div class="con-sub">
+        <span class="con-pill">Sales Console</span>
+        <span class="con-user-txt" id="conCashier"></span>
+      </div>
+    </div>
+  </div>
+  <div class="con-tools">
+    <button type="button" class="con-btn" id="openOrdersBtn">
+      <span>Open Orders</span>
+      <span class="con-badge" id="openCount">0</span>
+    </button>
+    <button type="button" class="ph-kbd-btn" data-osk-toggle title="Toggle touchscreen keyboard" style="min-height:38px"></button>
+    <div class="con-clock" id="conClock"></div>
+    <button type="button" class="con-btn close-btn" id="closeConsoleBtn" title="Return to Dashboard">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      <span>Close Console</span>
+    </button>
+  </div>
+</header>
+
+<!-- Full-Height Split POS Workspace -->
+<main class="con-workspace">
+  <!-- Left: Menu Catalog -->
+  <section class="catalog-col">
+    <div class="catalog-top">
+      <div class="catalog-search-row">
         <input type="search" id="menuSearch" placeholder="Search menu items or SKU...">
-        <button type="button" class="btn alt" id="openOrdersBtn">Open Orders (<span id="openCount">0</span>)</button>
-        <button type="button" class="btn ghost" id="newOrderBtn">New Order</button>
+        <button type="button" class="btn sm alt" id="newOrderBtn">New Order</button>
       </div>
       <div class="cat-bar" id="catBar"></div>
+    </div>
+    <div class="catalog-scroll">
       <div class="menu-grid" id="menuGrid"></div>
-    </section>
+    </div>
+  </section>
 
-    <!-- Active Order Ticket -->
-    <aside class="ticket-col" id="ticketPanel">
-      <div class="ticket-head">
-        <div>
-          <h3 id="ticketTitle">New Order</h3>
-          <small id="ticketSub" style="color:var(--ink-muted);font-size:.76rem">Tap items to add</small>
-        </div>
-        <div style="display:flex;gap:6px">
-          <button type="button" class="btn sm ghost" id="clearCartBtn">Clear</button>
-          <button type="button" class="btn sm alt ticket-close-mob" id="closeTicketMob">Done</button>
-        </div>
+  <!-- Right: Order Ticket -->
+  <aside class="ticket-col" id="ticketPanel">
+    <div class="ticket-head">
+      <div>
+        <h3 id="ticketTitle">New Order</h3>
+        <small id="ticketSub">Tap items to add</small>
       </div>
-
-      <div class="ticket-meta">
-        <div class="type-switch" id="typeSwitch">
-          <button type="button" data-type="dine_in" class="active">Dine-In</button>
-          <button type="button" data-type="takeaway">Takeaway</button>
-          <button type="button" data-type="delivery">Delivery</button>
-        </div>
-        <div class="meta-row">
-          <select id="tableSelect" aria-label="Select table"><option value="">No table</option></select>
-          <input type="text" id="customerName" placeholder="Customer name">
-        </div>
-        <input type="text" id="orderNotes" placeholder="Kitchen / order notes (optional)" style="min-height:36px;padding:6px 10px;font-size:.84rem">
+      <div style="display:flex;gap:6px">
+        <button type="button" class="btn sm ghost" id="clearCartBtn">Clear</button>
+        <button type="button" class="btn sm alt ticket-close-mob" id="closeTicketMob">Done</button>
       </div>
+    </div>
 
-      <div class="ticket-items" id="ticketItems"></div>
-
-      <div class="ticket-summary">
-        <div class="disc-row">
-          <select id="discountType" aria-label="Discount type">
-            <option value="none">No Discount</option>
-            <option value="percent">Discount %</option>
-            <option value="fixed">Discount Amt</option>
-          </select>
-          <input type="number" id="discountValue" min="0" step="0.01" placeholder="0" disabled>
-        </div>
-        <div class="sum-line"><span>Subtotal</span><span class="num" id="sumSub">₦0.00</span></div>
-        <div class="sum-line" id="rowDisc" hidden><span>Discount</span><span class="num" id="sumDisc">-₦0.00</span></div>
-        <div class="sum-line" id="rowTax" hidden><span id="taxLabel">VAT</span><span class="num" id="sumTax">₦0.00</span></div>
-        <div class="sum-line" id="rowSvc" hidden><span>Service Charge</span><span class="num" id="sumSvc">₦0.00</span></div>
-        <div class="sum-line total"><span>Total</span><span class="num" id="sumTotal">₦0.00</span></div>
+    <div class="ticket-meta">
+      <div class="type-switch" id="typeSwitch">
+        <button type="button" data-type="dine_in" class="active">Dine-In</button>
+        <button type="button" data-type="takeaway">Takeaway</button>
+        <button type="button" data-type="delivery">Delivery</button>
       </div>
-
-      <div class="ticket-actions">
-        <button type="button" class="btn alt lg" id="holdOrderBtn">Hold Order</button>
-        <button type="button" class="btn lg" id="payOrderBtn">Pay Now</button>
+      <div class="meta-row">
+        <select id="tableSelect" aria-label="Select table"><option value="">No table</option></select>
+        <input type="text" id="customerName" placeholder="Customer name">
       </div>
-    </aside>
-  </div>
+      <input type="text" class="notes-input" id="orderNotes" placeholder="Kitchen / order notes (optional)">
+    </div>
+
+    <div class="ticket-items" id="ticketItems"></div>
+
+    <div class="ticket-summary">
+      <div class="disc-row">
+        <select id="discountType" aria-label="Discount type">
+          <option value="none">No Discount</option>
+          <option value="percent">Discount (%)</option>
+          <option value="fixed">Discount Amt</option>
+        </select>
+        <input type="number" id="discountValue" min="0" step="0.01" placeholder="0" disabled>
+      </div>
+      <div class="sum-line"><span>Subtotal</span><span class="num" id="sumSub">₦0.00</span></div>
+      <div class="sum-line" id="rowDisc" hidden><span>Discount</span><span class="num" id="sumDisc">-₦0.00</span></div>
+      <div class="sum-line" id="rowTax" hidden><span id="taxLabel">VAT</span><span class="num" id="sumTax">₦0.00</span></div>
+      <div class="sum-line" id="rowSvc" hidden><span>Service Charge</span><span class="num" id="sumSvc">₦0.00</span></div>
+      <div class="sum-line total"><span>Total</span><span class="num" id="sumTotal">₦0.00</span></div>
+    </div>
+
+    <div class="ticket-actions">
+      <button type="button" class="btn alt" id="holdOrderBtn">Hold Order</button>
+      <button type="button" class="btn" id="payOrderBtn">Pay Now</button>
+    </div>
+  </aside>
 </main>
 
 <!-- Mobile Sticky Cart Trigger -->
 <div class="mobile-cart-bar no-print" id="mobileCartBar">
   <div>
-    <div style="font-size:.76rem;color:#b5b5b5"><span id="mobCount">0</span> items in order</div>
+    <div style="font-size:.74rem;color:#b5b5b5"><span id="mobCount">0</span> items in order</div>
     <strong id="mobTotal">₦0.00</strong>
   </div>
-  <button type="button" class="btn alt" id="openTicketMob">View Order &amp; Pay</button>
+  <button type="button" class="btn alt sm" id="openTicketMob">View Order &amp; Pay</button>
 </div>
 
 <!-- Checkout Modal -->
@@ -216,6 +381,16 @@
   <div class="modal-foot">
     <button type="button" class="btn alt" id="newAfterReceipt">New Order</button>
     <button type="button" class="btn" id="printReceiptBtn">Print Receipt</button>
+  </div>
+</dialog>
+
+<!-- Close Console Confirmation (when cart has unsaved items) -->
+<dialog class="pos-modal sm" id="leaveConsoleModal">
+  <div class="modal-head"><h3>Close Sales Console?</h3></div>
+  <div class="modal-body"><p>You have items in the current cart. Leave without holding this order?</p></div>
+  <div class="modal-foot">
+    <button type="button" class="btn alt" id="stayConsoleBtn">Stay in Console</button>
+    <button type="button" class="btn" id="confirmLeaveBtn">Close Console</button>
   </div>
 </dialog>
 
