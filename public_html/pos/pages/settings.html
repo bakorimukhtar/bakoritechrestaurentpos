@@ -72,17 +72,20 @@
       <p id="bizMsg" class="alert" hidden></p>
       <div><button type="submit" class="btn lg" id="saveBizBtn">Save Business Profile</button></div>
 
-      <!-- Desktop-only Offline Storage & Backup Card -->
+      <!-- Desktop-only Offline Storage, Backup & App Updates Card -->
       <div class="cfg-box" id="desktopStorageBox" hidden>
-        <div class="cfg-title">Offline Desktop Storage &amp; Database Backup</div>
+        <div class="cfg-title">Offline Desktop Storage, Backup &amp; Updates <span id="desktopVersionTag" style="float:right;color:var(--ink-muted)"></span></div>
         <p style="font-size:.82rem;color:var(--ink-muted)">
           All business records, SQLite database, and uploaded logos are stored locally in:<br>
           <strong id="desktopDataDir" class="num" style="color:var(--ink)"></strong>
         </p>
         <div style="display:flex;flex-wrap:wrap;gap:10px">
           <button type="button" class="btn alt sm" id="openDataDirBtn">Open Data Folder</button>
-          <button type="button" class="btn sm" id="backupDbBtn">Backup Database Now</button>
+          <button type="button" class="btn alt sm" id="backupDbBtn">Backup Database Now</button>
+          <button type="button" class="btn sm" id="checkUpdateBtn">Check for Updates</button>
+          <button type="button" class="btn success sm" id="installUpdateBtn" hidden>Download &amp; Install Update</button>
         </div>
+        <p id="updateStatusMsg" style="font-size:.8rem;color:var(--ink-muted)" hidden></p>
       </div>
     </form>
   </section>

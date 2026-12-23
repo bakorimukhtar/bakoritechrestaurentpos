@@ -282,7 +282,26 @@ window.PosNav = (() => {
     `;
   }
 
-  function printReceipt() {
+  async function printReceipt(customHtml) {
+    if (window.PosDesktop && typeof window.PosDesktop.printReceipt === 'function') {
+      const openPaper = document.querySelector('dialog[open] .receipt-paper') || document.querySelector('.receipt-paper');
+      const html = customHtml || (openPaper ? openPaper.outerHTML : '');
+      const st = (window.PosAuth && window.PosAuth.getSettings && window.PosAuth.getSettings()) || {};
+      if (html) {
+        const res = await window.PosDesktop.printReceipt({
+          html,
+          printerName: st.printer_name || '',
+          paperWidth: st.paper_width || '80mm',
+        });
+        if (res && res.success) {
+          toast(st.printer_name ? `Receipt sent to ${st.printer_name}` : 'Receipt printed.', 'ok');
+        } else if (res && res.error && res.error !== 'cancelled') {
+          toast('Print error: ' + res.error, 'error');
+        }
+        return;
+      }
+    }
+
     document.body.classList.add('printing-receipt');
     window.print();
     setTimeout(() => document.body.classList.remove('printing-receipt'), 500);

@@ -434,6 +434,9 @@
         const info = await window.PosDesktop.getInfo();
         if (info && info.dataDir && $('desktopStorageBox')) {
           $('desktopDataDir').textContent = info.dataDir;
+          if ($('desktopVersionTag') && info.version) {
+            $('desktopVersionTag').textContent = `v${info.version}`;
+          }
           $('desktopStorageBox').hidden = false;
           $('openDataDirBtn').onclick = () => window.PosDesktop.openDataFolder();
           $('backupDbBtn').onclick = async () => {
@@ -447,6 +450,52 @@
               window.PosNav.toast('Backup failed: ' + err.message, 'error');
             } finally {
               $('backupDbBtn').disabled = false;
+            }
+          };
+
+          let pendingUpdate = null;
+          $('checkUpdateBtn').onclick = async () => {
+            $('checkUpdateBtn').disabled = true;
+            $('updateStatusMsg').hidden = false;
+            $('updateStatusMsg').textContent = 'Checking GitHub Releases for newer version...';
+            $('installUpdateBtn').hidden = true;
+            try {
+              const u = await window.PosDesktop.checkForUpdates();
+              if (!u || !u.success) {
+                $('updateStatusMsg').textContent = 'Could not check for updates (offline or network error).';
+              } else if (u.hasUpdate) {
+                pendingUpdate = u;
+                $('updateStatusMsg').textContent = `Update available: v${u.latestVersion} (installed: v${u.currentVersion}). Your data in ProgramData will remain safe.`;
+                $('installUpdateBtn').textContent = `Install v${u.latestVersion}`;
+                $('installUpdateBtn').hidden = false;
+              } else {
+                $('updateStatusMsg').textContent = `You are running the latest version (v${u.currentVersion}).`;
+              }
+            } catch (err) {
+              $('updateStatusMsg').textContent = 'Update check failed: ' + err.message;
+            } finally {
+              $('checkUpdateBtn').disabled = false;
+            }
+          };
+
+          $('installUpdateBtn').onclick = async () => {
+            if (!pendingUpdate) return;
+            $('installUpdateBtn').disabled = true;
+            $('installUpdateBtn').textContent = 'Downloading update...';
+            $('updateStatusMsg').textContent = 'Backing up database and downloading installer...';
+            try {
+              const r = await window.PosDesktop.downloadAndInstallUpdate({
+                downloadUrl: pendingUpdate.downloadUrl,
+                assetName: pendingUpdate.assetName,
+              });
+              if (!r || !r.success) {
+                $('updateStatusMsg').textContent = 'Update failed: ' + (r && r.error ? r.error : 'Unknown error');
+                $('installUpdateBtn').disabled = false;
+                $('installUpdateBtn').textContent = `Install v${pendingUpdate.latestVersion}`;
+              }
+            } catch (err) {
+              $('updateStatusMsg').textContent = 'Update failed: ' + err.message;
+              $('installUpdateBtn').disabled = false;
             }
           };
         }
