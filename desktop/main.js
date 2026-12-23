@@ -5,7 +5,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const https = require('https');
-const { spawn } = require('child_process');
 
 const { DATA_ROOT, DB_PATH, appendLog } = require('./server/paths');
 const { createBackup, closeDb } = require('./server/db');
@@ -340,11 +339,24 @@ ipcMain.handle('pos:downloadAndInstallUpdate', async (_event, payload = {}) => {
     createBackup('pre-update');
     const dest = path.join(os.tmpdir(), assetName);
     await downloadFileHttps(url, dest);
-    const child = spawn(dest, [], { detached: true, stdio: 'ignore' });
-    child.unref();
-    setTimeout(() => app.quit(), 400);
+
+    const stat = fs.statSync(dest);
+    if (!stat.isFile() || stat.size < 1024 * 1024) {
+      throw new Error('Downloaded installer appears incomplete. Please try again.');
+    }
+
+    // Use ShellExecuteEx via Electron shell.openPath so Windows UAC elevation works
+    // cleanly for perMachine NSIS installers (child_process.spawn fails with EACCES).
+    const openErr = await shell.openPath(dest);
+    if (openErr) {
+      shell.showItemInFolder(dest);
+      return { success: false, error: openErr };
+    }
+
+    setTimeout(() => app.quit(), 600);
     return { success: true };
   } catch (err) {
+    appendLog('ERROR', `Update install failed: ${err.message}`);
     return { success: false, error: err.message };
   }
 });
