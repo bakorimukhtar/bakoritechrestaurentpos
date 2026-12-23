@@ -16,6 +16,24 @@
 
   // Active ticket state
   let editingOrderId = null;
+  let editingRevision = null;
+  let pendingCheckout = null;
+  let paying = false;
+  const pendingKey = () => 'pos.checkout.' + session.business.id + '.' + session.user.id;
+  function savePending(payload) {
+    pendingCheckout = payload;
+    try {
+      if (payload) sessionStorage.setItem(pendingKey(), JSON.stringify(payload));
+      else sessionStorage.removeItem(pendingKey());
+    } catch (_) { /* In-memory retries still work when storage is disabled. */ }
+  }
+
+  function lockPayment(locked) {
+    for (const control of $('checkoutModal').querySelectorAll('input, button')) {
+      if (control !== $('confirmPayBtn')) control.disabled = locked;
+    }
+    $('confirmPayBtn').textContent = paying ? 'Confirming…' : locked ? 'Retry same payment' : 'Confirm Payment';
+  }
   let editingOrderNumber = '';
   let orderType = 'dine_in';
   let cart = []; // [{ menu_item_id, item_name, unit_price, quantity, is_taxable, notes }]
@@ -43,46 +61,8 @@
   }
 
   function computeTotals() {
-    let subtotal = 0;
-    let taxableSub = 0;
-    for (const line of cart) {
-      const lt = line.unit_price * line.quantity;
-      subtotal += lt;
-      if (line.is_taxable) taxableSub += lt;
-    }
-    subtotal = Math.round(subtotal * 100) / 100;
-
-    const dType = $('discountType').value;
-    let dVal = Math.max(0, parseFloat($('discountValue').value) || 0);
-    let discount = 0;
-    if (dType === 'percent') {
-      dVal = Math.min(100, dVal);
-      discount = Math.round(subtotal * (dVal / 100) * 100) / 100;
-    } else if (dType === 'fixed') {
-      discount = Math.min(subtotal, Math.round(dVal * 100) / 100);
-    }
-
-    const afterDiscount = Math.max(0, Math.round((subtotal - discount) * 100) / 100);
-    const ratio = subtotal > 0 ? taxableSub / subtotal : 0;
-    const taxableBase = Math.round(afterDiscount * ratio * 100) / 100;
-
-    const st = (session && session.settings) || {};
-    const taxRate = Number(st.tax_rate || 0);
-    const taxInc = Boolean(st.tax_inclusive);
-    const svcRate = Number(st.service_charge_rate || 0);
-
-    const serviceCharge = Math.round(afterDiscount * (svcRate / 100) * 100) / 100;
-    let taxAmount = 0;
-    let total = 0;
-    if (taxInc && taxRate > 0) {
-      taxAmount = Math.round((taxableBase - taxableBase / (1 + taxRate / 100)) * 100) / 100;
-      total = Math.round((afterDiscount + serviceCharge) * 100) / 100;
-    } else {
-      taxAmount = Math.round(taxableBase * (taxRate / 100) * 100) / 100;
-      total = Math.round((afterDiscount + taxAmount + serviceCharge) * 100) / 100;
-    }
-
-    return { subtotal, discount, taxRate, taxAmount, serviceCharge, total };
+    return PosMoney.totals(cart, $('discountType').value,
+      parseFloat($('discountValue').value) || 0, session?.settings || {});
   }
 
   function renderCategories() {
@@ -251,6 +231,7 @@
 
   function resetTicket() {
     editingOrderId = null;
+    editingRevision = null;
     editingOrderNumber = '';
     cart = [];
     orderType = 'dine_in';
@@ -291,6 +272,7 @@
       if (editingOrderId) {
         payload.action = 'update';
         payload.id = editingOrderId;
+        payload.revision = editingRevision;
       } else {
         payload.action = 'create';
       }
@@ -344,59 +326,85 @@
     $('changeDisplay').textContent = money(change);
   }
 
+  function restorePending() {
+    let saved;
+    try { saved = JSON.parse(sessionStorage.getItem(pendingKey())); } catch (_) { return false; }
+    if (!saved || !saved.checkout_key || !Array.isArray(saved.items)) return false;
+    pendingCheckout = saved;
+    cart = saved.items;
+    editingOrderId = saved.id || null;
+    editingRevision = saved.revision || null;
+    orderType = saved.order_type;
+    renderTablesSelect(saved.table_id);
+    $('typeSwitch').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.type === orderType));
+    $('customerName').value = saved.customer_name;
+    $('orderNotes').value = saved.notes;
+    $('discountType').value = saved.discount_type;
+    $('discountValue').disabled = saved.discount_type === 'none';
+    $('discountValue').value = saved.discount_value;
+    renderTicket();
+    openCheckoutModal();
+    selectedPayMethod = saved.payment_method;
+    renderPayMethodButtons();
+    $('payTotalDisplay').textContent = money(saved.expected_total);
+    $('amountTendered').value = saved.amount_tendered;
+    $('payReference').value = saved.payment_reference;
+    $('changeDisplay').textContent = money(saved.amount_tendered - saved.expected_total);
+    $('payError').textContent = 'A payment was interrupted. Retry to finish it or recover the same receipt.';
+    $('payError').hidden = false;
+    lockPayment(true);
+    return true;
+  }
+
   async function confirmPayment() {
-    const t = computeTotals();
-    const tendered = parseFloat($('amountTendered').value) || 0;
-    if (tendered + 0.001 < t.total) {
-      $('payError').textContent = 'Amount tendered is less than the order total.';
-      $('payError').hidden = false;
-      return;
+    if (paying) return;
+    if (!pendingCheckout) {
+      const t = computeTotals();
+      const tendered = Number($('amountTendered').value);
+      if (!Number.isFinite(tendered) || tendered < t.total || tendered <= 0) {
+        $('payError').textContent = 'Enter a valid amount covering the order total.';
+        $('payError').hidden = false;
+        return;
+      }
+      const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+      savePending({
+        ...buildOrderPayload(),
+        ...(editingOrderId ? { action: 'checkout', id: editingOrderId, revision: editingRevision } : { action: 'create', pay_now: true }),
+        payment_method: selectedPayMethod, amount_tendered: tendered, expected_total: t.total,
+        payment_reference: $('payReference').value.trim(), checkout_key: key
+      });
     }
+    paying = true;
     $('payError').hidden = true;
     $('confirmPayBtn').disabled = true;
-
+    lockPayment(true);
+    let res;
     try {
-      let res;
-      if (editingOrderId) {
-        // Sync latest edits first, then checkout
-        const updPayload = { ...buildOrderPayload(), action: 'update', id: editingOrderId };
-        await window.PosAuth.api('orders.php', { method: 'POST', body: updPayload });
-        res = await window.PosAuth.api('orders.php', {
-          method: 'POST',
-          body: {
-            action: 'checkout',
-            id: editingOrderId,
-            payment_method: selectedPayMethod,
-            amount_tendered: tendered,
-            payment_reference: $('payReference').value.trim()
-          }
-        });
-      } else {
-        res = await window.PosAuth.api('orders.php', {
-          method: 'POST',
-          body: {
-            ...buildOrderPayload(),
-            action: 'create',
-            pay_now: true,
-            payment_method: selectedPayMethod,
-            amount_tendered: tendered,
-            payment_reference: $('payReference').value.trim()
-          }
-        });
-      }
-
-      $('checkoutModal').close();
-      $('ticketPanel').classList.remove('mob-open');
-      window.PosNav.toast('Payment completed!', 'ok');
-      showReceipt(res.order, res.business || session.business, res.settings || session.settings);
-      resetTicket();
-      await refreshDynamic();
+      res = await window.PosAuth.api('orders.php', { method: 'POST', body: pendingCheckout });
     } catch (err) {
-      $('payError').textContent = err.message;
+      // A lost response is ambiguous. Keep the exact payload until the server confirms the outcome.
+      if (err.status >= 400 && err.status < 500 && err.status !== 401) {
+        savePending(null);
+      }
+      $('payError').textContent = pendingCheckout
+        ? 'Payment unconfirmed. Retry the same payment to recover its receipt. Do not collect again.'
+        : err.message;
       $('payError').hidden = false;
+      return;
     } finally {
+      paying = false;
       $('confirmPayBtn').disabled = false;
+      lockPayment(!!pendingCheckout);
     }
+
+    savePending(null);
+    lockPayment(false);
+    $('checkoutModal').close();
+    $('ticketPanel').classList.remove('mob-open');
+    resetTicket();
+    window.PosNav.toast(res.replayed ? 'Original receipt recovered.' : 'Payment completed!', 'ok');
+    showReceipt(res.order, res.business || session.business, res.settings || session.settings);
+    try { await refreshDynamic(); } catch (err) { window.PosNav.toast(err.message, 'error'); }
   }
 
   function showReceipt(order, business, settings) {
@@ -412,6 +420,7 @@
       const res = await window.PosAuth.api(`orders.php?action=detail&id=${orderId}`);
       const o = res.order;
       editingOrderId = o.id;
+      editingRevision = o.revision;
       editingOrderNumber = o.order_number;
       orderType = o.order_type;
       $('typeSwitch').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.type === orderType));
@@ -474,7 +483,7 @@
     body.querySelectorAll('[data-adv]').forEach(b => {
       b.onclick = async () => {
         try {
-          await window.PosAuth.api('orders.php', { method: 'POST', body: { action: 'set_status', id: Number(b.dataset.adv), status: b.dataset.next } });
+          await window.PosAuth.api('orders.php', { method: 'POST', body: { action: 'set_status', id: Number(b.dataset.adv), status: b.dataset.next, revision: openOrders.find(o => o.id === Number(b.dataset.adv)).revision } });
           await refreshDynamic();
           renderOpenOrdersModal();
         } catch (err) { window.PosNav.toast(err.message, 'error'); }
@@ -485,7 +494,7 @@
         const ok = await window.PosNav.confirm('Cancel Order', 'Cancel this unpaid open order?', 'Cancel Order', true);
         if (!ok) return;
         try {
-          await window.PosAuth.api('orders.php', { method: 'POST', body: { action: 'cancel', id: Number(b.dataset.void) } });
+          await window.PosAuth.api('orders.php', { method: 'POST', body: { action: 'cancel', id: Number(b.dataset.void), revision: openOrders.find(o => o.id === Number(b.dataset.void)).revision } });
           if (editingOrderId === Number(b.dataset.void)) resetTicket();
           window.PosNav.toast('Order cancelled.', 'ok');
           await refreshDynamic();
@@ -583,6 +592,7 @@
     $('closeTicketMob').onclick = () => $('ticketPanel').classList.remove('mob-open');
 
     $('amountTendered').oninput = updateChangeDisplay;
+    $('checkoutModal').addEventListener('cancel', e => { if (pendingCheckout) e.preventDefault(); });
     $('closeCheckout').onclick = () => $('checkoutModal').close();
     $('cancelCheckout').onclick = () => $('checkoutModal').close();
     $('confirmPayBtn').onclick = confirmPayment;
@@ -609,6 +619,8 @@
       renderCategories();
       renderMenuGrid();
       renderTicket();
+
+      if (restorePending()) return;
 
       // Check URL params (?order_id=X or ?table_id=Y)
       const params = new URLSearchParams(window.location.search);

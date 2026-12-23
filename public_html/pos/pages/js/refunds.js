@@ -22,10 +22,9 @@
     let sum = 0;
     document.querySelectorAll('input[data-rf-item]').forEach(inp => {
       const qty = Math.max(0, Math.min(Number(inp.max), parseInt(inp.value, 10) || 0));
-      const price = parseFloat(inp.dataset.price) || 0;
-      sum += qty * price;
+      sum += PosMoney.portion(PosMoney.cents(inp.dataset.balance), qty, Number(inp.max));
     });
-    return Math.min(max, Math.round(sum * 100) / 100);
+    return Math.min(max, sum / 100);
   }
 
   function updateRefundPreview() {
@@ -70,8 +69,8 @@
           <div style="font-size:.78rem;color:var(--ink-muted)">${it.quantity}x ${esc(money(it.unit_price))}${it.refunded_qty > 0 ? ` (${it.refunded_qty} already refunded)` : ''}</div>
         </div>
         <div style="display:flex;align-items:center;gap:8px">
-          <span class="num" style="font-weight:700">${esc(money(it.line_total))}</span>
-          <input type="number" min="0" max="${it.remaining_qty}" value="0" data-rf-item="${it.id}" data-price="${it.unit_price}" disabled title="Qty to refund">
+          <span class="num" style="font-weight:700">Remaining ${esc(money(it.remaining_amount))}</span>
+          <input type="number" min="0" max="${it.remaining_qty}" value="0" data-rf-item="${it.id}" data-balance="${it.remaining_amount}" disabled title="Qty to refund">
         </div>
       </div>
     `).join('');
@@ -197,6 +196,7 @@
       const payload = {
         action: 'create',
         order_id: loadedOrder.id,
+        expected_remaining: loadedOrder.refundable_amount,
         method: $('refundMethod').value,
         reason
       };
@@ -208,7 +208,7 @@
       } else {
         const items = [];
         document.querySelectorAll('input[data-rf-item]').forEach(inp => {
-          const qty = parseInt(inp.value, 10) || 0;
+          const qty = Math.max(0, Math.min(Number(inp.max), parseInt(inp.value, 10) || 0));
           if (qty > 0) items.push({ order_item_id: Number(inp.dataset.rfItem), quantity: qty });
         });
         if (!items.length) {

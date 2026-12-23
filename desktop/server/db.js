@@ -234,9 +234,28 @@ function initDb() {
   if (db) return db;
   ensureDirectories();
   db = new DatabaseSync(DB_PATH);
+  const oldColumns = db.prepare('PRAGMA table_info(orders)').all();
+  const marker = path.join(DIRS.backups, 'upgrade.pending');
+  const upgrading = oldColumns.length && !oldColumns.some(c => c.name === 'revision');
+  if (oldColumns.length && (upgrading || fs.existsSync(marker))) {
+    createBackup('pre-upgrade');
+  }
+  if (fs.existsSync(marker)) fs.unlinkSync(marker);
   db.exec(SCHEMA_SQL);
+  // Upgrade existing installations without rebuilding orders or rewriting receipts.
+  runInTransaction(conn => {
+    const columns = conn.prepare('PRAGMA table_info(orders)').all().map(c => c.name);
+    for (const [name, type] of Object.entries({
+      revision: 'INTEGER NOT NULL DEFAULT 1', checkout_key: 'TEXT', checkout_hash: 'TEXT',
+    })) {
+      if (!columns.includes(name)) conn.exec(`ALTER TABLE orders ADD COLUMN ${name} ${type}`);
+    }
+    conn.exec('CREATE UNIQUE INDEX IF NOT EXISTS uq_orders_checkout ON orders(business_id, checkout_key)');
+  });
   appendLog('INFO', `SQLite initialized at ${DB_PATH}`);
   autoDailyBackup();
+  dailyTimer = setInterval(autoDailyBackup, 60 * 60 * 1000);
+  dailyTimer.unref();
   return db;
 }
 
@@ -257,41 +276,60 @@ function runInTransaction(fn) {
   }
 }
 
-function createBackup(tag = 'manual') {
-  ensureDirectories();
-  const conn = getDb();
-  try { conn.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch (_) {}
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const dest = path.join(DIRS.backups, `restaurant_${tag}_${stamp}.db`);
-  if (fs.existsSync(DB_PATH)) {
-    fs.copyFileSync(DB_PATH, dest);
+// VACUUM INTO reads the committed SQLite snapshot, including WAL pages.
+// Only replace a known-good backup after the new file passes validation.
+function snapshot(destination) {
+  const staging = destination + '.' + require('node:crypto').randomUUID() + '.tmp';
+  try {
+    getDb().prepare('VACUUM INTO ?').run(staging);
+    const copy = new DatabaseSync(staging, { readOnly: true });
+    try {
+      if (copy.prepare('PRAGMA quick_check').get().quick_check !== 'ok') {
+        throw new Error('SQLite backup failed its integrity check.');
+      }
+      const tables = copy.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name);
+      for (const [, name] of SCHEMA_SQL.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)) {
+        if (!tables.includes(name)) throw new Error('Missing backup table: ' + name);
+      }
+    } finally {
+      copy.close();
+    }
+    fs.renameSync(staging, destination);
+    return destination;
+  } finally {
+    if (fs.existsSync(staging)) fs.unlinkSync(staging);
   }
-  return dest;
 }
 
+function createBackup(tag = 'manual') {
+  ensureDirectories();
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  return snapshot(path.join(DIRS.backups, `restaurant_${tag}_${stamp}.db`));
+}
+
+let dailyTimer, lastSnapshot;
 function autoDailyBackup() {
   try {
-    if (!fs.existsSync(DB_PATH)) return;
-    const today = new Date().toISOString().slice(0, 10);
-    const dest = path.join(DIRS.backups, `restaurant_daily_${today}.db`);
-    if (!fs.existsSync(dest)) {
-      fs.copyFileSync(DB_PATH, dest);
-      // Keep the most recent 14 daily backups
-      const dailies = fs.readdirSync(DIRS.backups)
-        .filter(f => f.startsWith('restaurant_daily_') && f.endsWith('.db'))
-        .sort()
-        .reverse();
-      for (const old of dailies.slice(14)) {
-        try { fs.unlinkSync(path.join(DIRS.backups, old)); } catch (_) {}
-      }
-    }
+    if (!db || !fs.existsSync(DB_PATH)) return;
+    const day = db.prepare("SELECT date('now', 'localtime') AS day, total_changes() AS changes").get();
+    const dest = path.join(DIRS.backups, `restaurant_daily_${day.day}.db`);
+    const signature = day.day + '/' + day.changes;
+    if (lastSnapshot === signature && fs.existsSync(dest)) return;
+    snapshot(dest);
+    lastSnapshot = signature;
+    const dailies = fs.readdirSync(DIRS.backups)
+      .filter(f => /^restaurant_daily_\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort().reverse();
+    for (const old of dailies.slice(14)) fs.unlinkSync(path.join(DIRS.backups, old));
   } catch (err) {
-    appendLog('WARN', `Auto-backup skipped: ${err.message}`);
+    appendLog('WARN', `Daily backup failed, will retry: ${err.message}`);
   }
 }
 
 function closeDb() {
   if (db) {
+    clearInterval(dailyTimer);
+    autoDailyBackup();
+    lastSnapshot = null;
     try { db.exec('PRAGMA optimize'); } catch (_) {}
     try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch (_) {}
     try { db.close(); } catch (_) {}

@@ -133,21 +133,34 @@ $hourlySales = array_map(static fn(array $r): array => [
 
 // 4. Sales by Payment Method
 $payStmt = $pdo->prepare(
-    'SELECT p.method, COUNT(*) AS payment_count, COALESCE(SUM(p.amount), 0) AS total_amount
+    "SELECT p.method, p.amount, o.id, o.change_amount
      FROM order_payments p
      INNER JOIN orders o ON o.id = p.order_id
      WHERE p.business_id = ?
-       AND o.payment_status IN ("paid","partially_refunded","refunded")
+       AND o.payment_status IN ('paid','partially_refunded','refunded')
        AND o.paid_at BETWEEN ? AND ?
-     GROUP BY p.method
-     ORDER BY total_amount DESC'
+     ORDER BY o.id, CASE WHEN LOWER(p.method) LIKE '%cash%' THEN 0 ELSE 1 END, p.id DESC"
 );
 $payStmt->execute([$businessId, $startTs, $endTs]);
-$byPaymentMethod = array_map(static fn(array $r): array => [
-    'method'        => (string) $r['method'],
-    'payment_count' => (int) $r['payment_count'],
-    'total_amount'  => round((float) $r['total_amount'], 2),
-], $payStmt->fetchAll());
+// Deduct change once, cash first, then the last tender for custom methods.
+$byPaymentMethod = [];
+$lastOrder = null;
+while ($row = $payStmt->fetch()) {
+    if ($lastOrder !== $row['id']) {
+        $lastOrder = $row['id'];
+        $change = posCents($row['change_amount']);
+    }
+    $amount = posCents($row['amount']);
+    $returned = min($change, $amount);
+    $change -= $returned;
+    $methodName = $row['method'];
+    $byPaymentMethod[$methodName] ??= ['method' => $methodName, 'payment_count' => 0, 'total_amount' => 0];
+    $byPaymentMethod[$methodName]['payment_count']++;
+    $byPaymentMethod[$methodName]['total_amount'] += $amount - $returned;
+}
+foreach ($byPaymentMethod as &$payment) $payment['total_amount'] /= 100;
+unset($payment);
+usort($byPaymentMethod, fn($a, $b) => $b['total_amount'] <=> $a['total_amount']);
 
 // 5. Sales by Order Type
 $typeStmt = $pdo->prepare(

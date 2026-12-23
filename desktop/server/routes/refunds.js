@@ -2,6 +2,18 @@
 
 const { getDb, runInTransaction } = require('../db');
 const h = require('../helpers');
+const { refundableLines, cents, portion } = require('../money');
+
+function refundableItems(db, order, balance) {
+  const items = db.prepare(
+    `SELECT oi.id, oi.item_name, oi.unit_price, oi.quantity, oi.line_total, oi.is_taxable,
+            COALESCE(SUM(ri.quantity), 0) AS refunded_qty,
+            COALESCE(SUM(ri.amount), 0) AS refunded_value
+     FROM order_items oi LEFT JOIN refund_items ri ON ri.order_item_id = oi.id
+     WHERE oi.order_id = ? GROUP BY oi.id ORDER BY oi.id`
+  ).all(order.id);
+  return refundableLines(order, items, balance);
+}
 
 function handleRefunds(req, res, method, query, fields) {
   const session = h.requireAuth(req);
@@ -35,21 +47,7 @@ function handleRefunds(req, res, method, query, fields) {
       const refundedAmount = h.round2(refSum ? refSum.s : 0);
       const refundable = Math.max(0, h.round2(Number(o.total_amount) - refundedAmount));
 
-      const items = db.prepare(
-        `SELECT oi.id, oi.item_name, oi.unit_price, oi.quantity, oi.line_total,
-                COALESCE((SELECT SUM(ri.quantity) FROM refund_items ri WHERE ri.order_item_id = oi.id), 0) AS refunded_qty
-         FROM order_items oi
-         WHERE oi.order_id = ? ORDER BY oi.id ASC`
-      ).all(orderId).map(r => ({
-        id: Number(r.id),
-        item_name: String(r.item_name),
-        unit_price: Number(r.unit_price),
-        quantity: Number(r.quantity),
-        line_total: Number(r.line_total),
-        refunded_qty: Number(r.refunded_qty),
-        remaining_qty: Math.max(0, Number(r.quantity) - Number(r.refunded_qty)),
-      }));
-
+      const items = refundableItems(db, o, refundable);
       const payments = db.prepare('SELECT method, amount, reference FROM order_payments WHERE order_id = ? ORDER BY id ASC').all(orderId);
 
       return h.sendJson(res, {
@@ -158,34 +156,30 @@ function handleRefunds(req, res, method, query, fields) {
       const validatedLines = [];
       let refundAmount = 0;
 
-      if (fullRefund) {
-        refundAmount = remaining;
-      } else if (reqItems.length > 0) {
-        const oiRows = conn.prepare(
-          `SELECT oi.id, oi.item_name, oi.unit_price, oi.quantity,
-                  COALESCE((SELECT SUM(ri.quantity) FROM refund_items ri WHERE ri.order_item_id = oi.id), 0) AS refunded_qty
-           FROM order_items oi WHERE oi.order_id = ?`
-        ).all(orderId);
-        const oiMap = new Map(oiRows.map(r => [Number(r.id), r]));
-
-        for (const it of reqItems) {
-          const oiId = Number(it.order_item_id || 0);
-          const qty = Number(it.quantity || 0);
-          const src = oiMap.get(oiId);
-          if (!src || !Number.isInteger(qty) || qty <= 0) throw new h.ApiError(422, 'Invalid refund line item or quantity.');
-          const availQty = Number(src.quantity) - Number(src.refunded_qty);
-          if (qty > availQty) throw new h.ApiError(422, `Refund quantity exceeds remaining quantity for ${src.item_name}.`);
-          const lineAmt = h.round2(Number(src.unit_price) * qty);
-          refundAmount += lineAmt;
-          validatedLines.push({
-            order_item_id: oiId,
-            item_name: String(src.item_name),
-            quantity: qty,
-            unit_price: Number(src.unit_price),
-            amount: lineAmt,
-          });
+      if (fields.expected_remaining != null && cents(fields.expected_remaining) !== cents(remaining)) {
+        throw new h.ApiError(409, 'Refund balance changed. Look up this receipt again.');
+      }
+      if (fullRefund || reqItems.length) {
+        const rows = refundableItems(conn, order, remaining);
+        const byId = new Map(rows.map(i => [i.id, i]));
+        const requested = fullRefund
+          ? rows.filter(i => i.remaining_qty).map(i => ({ order_item_id: i.id, quantity: i.remaining_qty }))
+          : reqItems;
+        let sum = 0;
+        for (const it of requested) {
+          const src = byId.get(Number(it.order_item_id));
+          const qty = Number(it.quantity);
+          if (!src || !Number.isInteger(qty) || qty <= 0 || qty > src.remaining_qty) {
+            throw new h.ApiError(422, 'Invalid, duplicate or excessive refund quantity.');
+          }
+          byId.delete(src.id);
+          const amount = portion(cents(src.remaining_amount), qty, src.remaining_qty);
+          sum += amount;
+          validatedLines.push({ order_item_id: src.id, item_name: src.item_name,
+            quantity: qty, unit_price: src.unit_price, amount: amount / 100 });
         }
-        refundAmount = Math.min(remaining, h.round2(refundAmount));
+        // Old receipts may have an outstanding tax balance but no items left.
+        refundAmount = fullRefund ? remaining : sum / 100;
       } else {
         refundAmount = reqAmount;
       }

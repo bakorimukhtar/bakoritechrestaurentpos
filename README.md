@@ -12,7 +12,7 @@ Professional offline-first **Restaurant Point of Sale** system built with the **
   ```
 
 ## Building Windows Installer (`Setup.exe`)
-- **Automated via GitHub Actions:** Push a release tag (`git tag v1.0.0 && git push origin v1.0.0`) or trigger **Build & Release Windows Installer** from the Actions tab to build `Bakori-Restaurant-POS-Setup-1.0.0.exe` and publish it to GitHub Releases.
+- **GitHub Actions** builds the installer on a version tag or a manual run. Pushing the matching release tag (for example, `v1.0.6`) also publishes `Bakori-Restaurant-POS-Setup-1.0.6.exe` to GitHub Releases.
 - **Local Development:**
   ```powershell
   cd desktop
@@ -20,3 +20,16 @@ Professional offline-first **Restaurant Point of Sale** system built with the **
   npm start        # Run desktop app locally
   npm run build    # Build Windows NSIS Setup.exe into desktop/dist/
   ```
+
+## Upgrading to 1.0.6
+
+- **Windows desktop** — Close the POS and run the installer. On first launch the app takes a checked SQLite snapshot of an existing database before upgrading it. The daily snapshot refreshes after changes while the app stays open and on clean shutdown. The latest 14 daily files are retained. Copy the uploads directory separately to preserve menu images and logos.
+- **Existing web / XAMPP** — Back up MySQL, pause sales and run `php database/upgrade-1.0.6.php` from the project root with the appropriate database configuration. Deploy the matching PHP and frontend files together and reload all sales consoles. For a new installation, import `database/schema.sql`.
+- **Interrupted payment** — Use **Retry same payment** in the same tab to recover the original receipt. The attempt survives a page reload. If the tab or app was closed, check Transactions before starting another sale. The database prevents a second sale for the same checkout key.
+- **Held orders** — If another staff member saved or closed a ticket, reopen it from Open Orders and review the latest items. Payment and final edits now commit together.
+- **Refunds** — Item refunds allocate the original discount and service charge across items and added VAT across taxable items. Earlier amount-only refunds reduce the remaining pool proportionally. The final item settles any rounding remainder. Use Full Refund to clear a legacy balance with no quantities left.
+- **Payment reports** — Totals exclude change. For split tenders, change is deducted from cash first, then from the latest remaining tender. Receipts keep both the amount handed over and change due.
+
+## Regression checks
+
+Run `node tests/checkout.js` from the repository root with Node 22.16+ to exercise the desktop API and restore temporary SQLite snapshots. For the web implementation, `node tests/web.js` uses the local PHP CLI and local MySQL with permission to create and remove a disposable test database. Both suites use synthetic data.

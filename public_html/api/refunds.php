@@ -55,23 +55,7 @@ if ($method === 'GET') {
         $refundedAmount = round((float) $refSumStmt->fetchColumn(), 2);
         $refundable     = max(0.0, round((float) $o['total_amount'] - $refundedAmount, 2));
 
-        $itemsStmt = $pdo->prepare(
-            'SELECT oi.id, oi.item_name, oi.unit_price, oi.quantity, oi.line_total,
-                    COALESCE((SELECT SUM(ri.quantity) FROM refund_items ri WHERE ri.order_item_id = oi.id), 0) AS refunded_qty
-             FROM order_items oi
-             WHERE oi.order_id = ?
-             ORDER BY oi.id ASC'
-        );
-        $itemsStmt->execute([$orderId]);
-        $items = array_map(static fn(array $r): array => [
-            'id'            => (int) $r['id'],
-            'item_name'     => (string) $r['item_name'],
-            'unit_price'    => (float) $r['unit_price'],
-            'quantity'      => (int) $r['quantity'],
-            'line_total'    => (float) $r['line_total'],
-            'refunded_qty'  => (int) $r['refunded_qty'],
-            'remaining_qty' => max(0, (int) $r['quantity'] - (int) $r['refunded_qty']),
-        ], $itemsStmt->fetchAll());
+        $items = posRefundableLines($pdo, $o, $refundable);
 
         $payStmt = $pdo->prepare('SELECT method, amount, reference FROM order_payments WHERE order_id = ? ORDER BY id ASC');
         $payStmt->execute([$orderId]);
@@ -214,45 +198,38 @@ if ($method === 'POST' && $action === 'create') {
         $validatedLines = [];
         $refundAmount   = 0.0;
 
-        if ($fullRefund) {
-            $refundAmount = $remaining;
-        } elseif (!empty($reqItems)) {
-            $oiStmt = $pdo->prepare(
-                'SELECT oi.id, oi.item_name, oi.unit_price, oi.quantity,
-                        COALESCE((SELECT SUM(ri.quantity) FROM refund_items ri WHERE ri.order_item_id = oi.id), 0) AS refunded_qty
-                 FROM order_items oi
-                 WHERE oi.order_id = ?'
-            );
-            $oiStmt->execute([$orderId]);
-            $oiMap = [];
-            foreach ($oiStmt->fetchAll() as $row) {
-                $oiMap[(int) $row['id']] = $row;
+        if (isset($input['expected_remaining']) && posCents($input['expected_remaining']) !== posCents($remaining)) {
+            $pdo->rollBack();
+            jsonResponse(['success' => false, 'message' => 'Refund balance changed. Look up this receipt again.'], 409);
+        }
+        if ($fullRefund || $reqItems) {
+            $rows = posRefundableLines($pdo, $order, $remaining);
+            $byId = array_column($rows, null, 'id');
+            if ($fullRefund) {
+                $reqItems = [];
+                foreach ($rows as $row) {
+                    if ($row['remaining_qty']) $reqItems[] = ['order_item_id' => $row['id'], 'quantity' => $row['remaining_qty']];
+                }
             }
-
+            $sum = 0;
             foreach ($reqItems as $it) {
-                $oiId = (int) ($it['order_item_id'] ?? 0);
-                $qty  = (int) ($it['quantity'] ?? 0);
-                if (!isset($oiMap[$oiId]) || $qty <= 0) {
+                $id = (int) ($it['order_item_id'] ?? 0);
+                $qty = filter_var($it['quantity'] ?? null, FILTER_VALIDATE_INT);
+                if (!isset($byId[$id]) || !$qty || $qty < 1 || $qty > $byId[$id]['remaining_qty']) {
                     $pdo->rollBack();
-                    jsonResponse(['success' => false, 'message' => 'Invalid refund line item or quantity.'], 422);
+                    jsonResponse(['success' => false, 'message' => 'Invalid, duplicate or excessive refund quantity.'], 422);
                 }
-                $src = $oiMap[$oiId];
-                $availQty = (int) $src['quantity'] - (int) $src['refunded_qty'];
-                if ($qty > $availQty) {
-                    $pdo->rollBack();
-                    jsonResponse(['success' => false, 'message' => "Refund quantity exceeds remaining quantity for {$src['item_name']}."], 422);
-                }
-                $lineAmt = round((float) $src['unit_price'] * $qty, 2);
-                $refundAmount += $lineAmt;
+                $src = $byId[$id];
+                unset($byId[$id]);
+                $amount = posPortion(posCents($src['remaining_amount']), $qty, $src['remaining_qty']);
+                $sum += $amount;
                 $validatedLines[] = [
-                    'order_item_id' => $oiId,
-                    'item_name'     => (string) $src['item_name'],
-                    'quantity'      => $qty,
-                    'unit_price'    => (float) $src['unit_price'],
-                    'amount'        => $lineAmt,
+                    'order_item_id' => $id, 'item_name' => $src['item_name'], 'quantity' => $qty,
+                    'unit_price' => $src['unit_price'], 'amount' => $amount / 100,
                 ];
             }
-            $refundAmount = min($remaining, round($refundAmount, 2));
+            // Allow full settlement of legacy tax balances with no items left.
+            $refundAmount = $fullRefund ? $remaining : $sum / 100;
         } else {
             $refundAmount = $reqAmount;
         }

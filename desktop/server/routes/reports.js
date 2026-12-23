@@ -98,20 +98,35 @@ function handleReports(req, res, method, query) {
     gross_sales: h.round2(r.gross_sales),
   }));
 
-  const byPaymentMethod = db.prepare(
-    `SELECT p.method, COUNT(*) AS payment_count, COALESCE(SUM(p.amount), 0) AS total_amount
+  // The receipt stores tendered amounts. Deduct change once per order,
+  // cash first, then the last tender for custom payment methods.
+  const paymentRows = db.prepare(
+    `SELECT p.method, p.amount, o.id, o.change_amount
      FROM order_payments p
      INNER JOIN orders o ON o.id = p.order_id
      WHERE p.business_id = ?
        AND o.payment_status IN ('paid','partially_refunded','refunded')
        AND o.paid_at BETWEEN ? AND ?
-     GROUP BY p.method
-     ORDER BY total_amount DESC`
-  ).all(businessId, startTs, endTs).map(r => ({
-    method: String(r.method),
-    payment_count: Number(r.payment_count),
-    total_amount: h.round2(r.total_amount),
-  }));
+     ORDER BY o.id, CASE WHEN LOWER(p.method) LIKE '%cash%' THEN 0 ELSE 1 END, p.id DESC`
+  ).iterate(businessId, startTs, endTs);
+  const methods = new Map();
+  const { cents } = require('../money');
+  let lastOrder, change;
+  for (const row of paymentRows) {
+    if (lastOrder !== row.id) {
+      lastOrder = row.id;
+      change = cents(row.change_amount);
+    }
+    const amount = cents(row.amount);
+    const returned = Math.min(amount, change);
+    change -= returned;
+    const entry = methods.get(row.method) || { method: row.method, payment_count: 0, amount: 0 };
+    entry.payment_count++;
+    entry.amount += amount - returned;
+    methods.set(row.method, entry);
+  }
+  const byPaymentMethod = Array.from(methods.values(), ({ method, payment_count, amount }) =>
+    ({ method, payment_count, total_amount: amount / 100 })).sort((a, b) => b.total_amount - a.total_amount);
 
   const byOrderType = db.prepare(
     `SELECT order_type, COUNT(*) AS order_count, COALESCE(SUM(total_amount), 0) AS gross_sales

@@ -1,12 +1,13 @@
 {
   "name": "bakori-restaurant-pos",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Bakori Tech Ltd - Offline Restaurant Point of Sale Desktop Application",
   "author": "Bakori Tech Ltd",
   "license": "PROPRIETARY",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
+    "test": "node ../tests/checkout.js",
     "build": "electron-builder --win nsis",
     "build:dir": "electron-builder --win --dir"
   },

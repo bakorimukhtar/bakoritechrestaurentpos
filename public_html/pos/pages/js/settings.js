@@ -347,11 +347,9 @@
       const draft = collectDraftPosSettings();
       const firstMethod = draft.payment_methods_list[0] || 'CASH';
       const sub = 6500;
-      const tax = draft.tax_inclusive
-        ? Math.round((sub - sub / (1 + draft.tax_rate / 100)) * 100) / 100
-        : Math.round(sub * (draft.tax_rate / 100) * 100) / 100;
-      const svc = Math.round(sub * (draft.service_charge_rate / 100) * 100) / 100;
-      const tot = draft.tax_inclusive ? sub + svc : sub + tax + svc;
+      const { taxAmount: tax, serviceCharge: svc, total: tot } = PosMoney.totals(
+        [{ unit_price: sub, quantity: 1, is_taxable: true }], 'none', 0, draft
+      );
       const paid = Math.ceil(tot / 1000) * 1000;
       const sampleOrder = {
         receipt_number: 'RCP-20261223-SAMPLE',

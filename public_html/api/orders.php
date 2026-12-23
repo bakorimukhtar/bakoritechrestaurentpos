@@ -106,6 +106,7 @@ function fetchFullOrder(PDO $pdo, int $businessId, int $orderId): ?array
 
     return [
         'id'               => (int) $o['id'],
+        'revision'         => (int) $o['revision'],
         'order_number'     => (string) $o['order_number'],
         'receipt_number'   => (string) ($o['receipt_number'] ?? ''),
         'order_type'       => (string) $o['order_type'],
@@ -172,8 +173,7 @@ function buildValidatedOrderLines(PDO $pdo, int $businessId, array $rawItems, st
     }
 
     $lines = [];
-    $subtotal = 0.0;
-    $taxableSubtotal = 0.0;
+    $subtotal = $taxableSubtotal = 0;
 
     foreach ($rawItems as $line) {
         $qty = (int) ($line['quantity'] ?? 0);
@@ -200,7 +200,8 @@ function buildValidatedOrderLines(PDO $pdo, int $businessId, array $rawItems, st
             }
         }
 
-        $lineTotal = round($unitPrice * $qty, 2);
+        $unitPrice = round($unitPrice, 2);
+        $lineTotal = posCents($unitPrice) * $qty;
         $subtotal += $lineTotal;
         if ($isTaxable) {
             $taxableSubtotal += $lineTotal;
@@ -212,52 +213,37 @@ function buildValidatedOrderLines(PDO $pdo, int $businessId, array $rawItems, st
             'unit_price'   => round($unitPrice, 2),
             'quantity'     => $qty,
             'is_taxable'   => $isTaxable ? 1 : 0,
-            'line_total'   => $lineTotal,
+            'line_total'   => $lineTotal / 100,
             'notes'        => mb_substr(trim((string) ($line['notes'] ?? '')), 0, 300),
         ];
     }
 
-    $subtotal = round($subtotal, 2);
-    if (!in_array($discountType, VALID_DISCOUNT_TYPES, true)) {
-        $discountType = 'none';
-    }
-    $discountValue = max(0.0, round($discountValue, 2));
-
-    $discountAmount = 0.0;
-    if ($discountType === 'percent') {
-        $discountValue  = min(100.0, $discountValue);
-        $discountAmount = round($subtotal * ($discountValue / 100.0), 2);
-    } elseif ($discountType === 'fixed') {
-        $discountAmount = min($subtotal, $discountValue);
-    }
-
-    $afterDiscount = max(0.0, round($subtotal - $discountAmount, 2));
-    $taxableRatio  = $subtotal > 0 ? ($taxableSubtotal / $subtotal) : 0.0;
-    $taxableBase   = round($afterDiscount * $taxableRatio, 2);
-
-    $taxRate = (float) ($settings['tax_rate'] ?? 0.0);
-    $taxInclusive = (bool) ($settings['tax_inclusive'] ?? false);
-    $serviceRate = (float) ($settings['service_charge_rate'] ?? 0.0);
-
-    $serviceCharge = round($afterDiscount * ($serviceRate / 100.0), 2);
-    if ($taxInclusive && $taxRate > 0) {
-        $taxAmount = round($taxableBase - ($taxableBase / (1.0 + ($taxRate / 100.0))), 2);
-        $totalAmount = round($afterDiscount + $serviceCharge, 2);
-    } else {
-        $taxAmount = round($taxableBase * ($taxRate / 100.0), 2);
-        $totalAmount = round($afterDiscount + $taxAmount + $serviceCharge, 2);
-    }
+    if (!in_array($discountType, VALID_DISCOUNT_TYPES, true)) $discountType = 'none';
+    $discountValue = max(0, posCents($discountValue));
+    if ($discountType === 'percent') $discountValue = min(10000, $discountValue);
+    $discountAmount = match ($discountType) {
+        'percent' => posPortion($subtotal, $discountValue, 10000),
+        'fixed' => min($subtotal, $discountValue),
+        default => 0,
+    };
+    $net = $subtotal - $discountAmount;
+    $taxableBase = posPortion($net, $taxableSubtotal, $subtotal);
+    $rate = posCents($settings['tax_rate'] ?? 0);
+    $inclusive = (bool) ($settings['tax_inclusive'] ?? false);
+    $serviceCharge = posPortion($net, posCents($settings['service_charge_rate'] ?? 0), 10000);
+    $taxAmount = posPortion($taxableBase, $rate, $inclusive ? 10000 + $rate : 10000);
+    $totalAmount = $net + $serviceCharge + ($inclusive ? 0 : $taxAmount);
 
     return [
         'lines'           => $lines,
-        'subtotal'        => $subtotal,
+        'subtotal'        => $subtotal / 100,
         'discount_type'   => $discountType,
-        'discount_value'  => $discountValue,
-        'discount_amount' => $discountAmount,
-        'tax_rate'        => $taxRate,
-        'tax_amount'      => $taxAmount,
-        'service_charge'  => $serviceCharge,
-        'total_amount'    => $totalAmount,
+        'discount_value'  => $discountValue / 100,
+        'discount_amount' => $discountAmount / 100,
+        'tax_rate'        => $rate / 100,
+        'tax_amount'      => $taxAmount / 100,
+        'service_charge'  => $serviceCharge / 100,
+        'total_amount'    => $totalAmount / 100,
     ];
 }
 
@@ -321,7 +307,7 @@ if ($method === 'GET') {
 
     // Default: open/unpaid orders
     $stmt = $pdo->prepare(
-        "SELECT o.id, o.order_number, o.order_type, o.table_id, t.table_number, t.name AS table_name,
+        "SELECT o.id, o.revision, o.order_number, o.order_type, o.table_id, t.table_number, t.name AS table_name,
                 o.customer_name, o.status, o.payment_status, o.subtotal, o.discount_amount,
                 o.tax_amount, o.service_charge, o.total_amount, o.notes, o.opened_at,
                 CONCAT(u.first_name, ' ', u.last_name) AS cashier_name,
@@ -337,6 +323,7 @@ if ($method === 'GET') {
     $stmt->execute([$businessId]);
     $orders = array_map(static fn(array $r): array => [
         'id'              => (int) $r['id'],
+        'revision'        => (int) $r['revision'],
         'order_number'    => (string) $r['order_number'],
         'order_type'      => (string) $r['order_type'],
         'table_id'        => $r['table_id'] !== null ? (int) $r['table_id'] : null,
@@ -361,6 +348,37 @@ if ($method === 'GET') {
 
 if ($method === 'POST') {
     $settings = getBusinessSettings($pdo, $businessId);
+
+    $paying = $action === 'checkout' || ($action === 'create' &&
+        (!empty($input['pay_now']) || !empty($input['payments']) || !empty($input['payment_method'])));
+    $key = $paying ? (string) ($input['checkout_key'] ?? '') : null;
+    if ($paying && !preg_match('/^[A-Za-z0-9_-]{16,64}$/D', $key)) {
+        jsonResponse(['success' => false, 'message' => 'Missing checkout identifier. Reload the sales console.'], 422);
+    }
+    $hash = $paying ? hash('sha256', json_encode([$userId, $input], JSON_THROW_ON_ERROR)) : null;
+    $replay = static function () use ($pdo, $businessId, $key, $hash, $settings, $session): void {
+        if ($key === null) return;
+        $find = $pdo->prepare('SELECT id, checkout_hash FROM orders WHERE business_id=? AND checkout_key=?');
+        $find->execute([$businessId, $key]);
+        $row = $find->fetch();
+        if (!$row) return;
+        if ($row['checkout_hash'] !== $hash) {
+            jsonResponse(['success' => false, 'message' => 'This checkout was used for another payment. Check Transactions.'], 409);
+        }
+        jsonResponse(['success' => true, 'replayed' => true, 'order' => fetchFullOrder($pdo, $businessId, (int) $row['id']),
+            'business' => $session['business'], 'settings' => $settings]);
+    };
+    $recordCheckout = static function (int $id, float $total) use ($pdo, $businessId, $key, $hash, $input): void {
+        if (isset($input['expected_total']) && posCents($input['expected_total']) !== posCents($total)) {
+            $pdo->rollBack();
+            jsonResponse(['success' => false, 'message' => 'Prices or taxes changed. Refresh the menu and review the total.'], 409);
+        }
+        // A concurrent request with the same key fails the unique constraint.
+        // Its transaction rolls back, then the original receipt is returned.
+        $pdo->prepare('UPDATE orders SET checkout_key=?, checkout_hash=? WHERE id=? AND business_id=?')
+            ->execute([$key, $hash, $id, $businessId]);
+    };
+    $replay();
 
     // ---------- CREATE ORDER (open OR immediate pay) ----------
     if ($action === 'create') {
@@ -450,6 +468,7 @@ if ($method === 'POST') {
                 $payNow ? date('Y-m-d H:i:s') : null,
             ]);
             $orderId = (int) $pdo->lastInsertId();
+            if ($payNow) $recordCheckout($orderId, (float) $calc['total_amount']);
 
             $lineIns = $pdo->prepare(
                 'INSERT INTO order_items (order_id, menu_item_id, item_name, unit_price, quantity, is_taxable, line_total, notes, status)
@@ -505,13 +524,29 @@ if ($method === 'POST') {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
+            $replay();
             error_log('POS Order Create Error: ' . $e->getMessage());
             jsonResponse(['success' => false, 'message' => 'Could not save order.'], 500);
         }
     }
 
     // ---------- UPDATE OPEN ORDER ----------
-    if ($action === 'update') {
+    // Lock the revision before any mutation. All validation errors roll back.
+    if (in_array($action, ['update', 'cancel', 'checkout', 'set_status'], true)) {
+        $pdo->beginTransaction();
+        $guard = $pdo->prepare('SELECT revision, payment_status FROM orders WHERE id=? AND business_id=? FOR UPDATE');
+        $guard->execute([(int) ($input['id'] ?? 0), $businessId]);
+        $state = $guard->fetch();
+        if (!$state || $state['payment_status'] !== 'unpaid' || (int) $state['revision'] !== (int) ($input['revision'] ?? 0)) {
+            $pdo->rollBack();
+            $replay();
+            jsonResponse(['success' => false, 'message' => 'Order changed or closed. Reopen it from Open Orders.'], 409);
+        }
+        $pdo->prepare('UPDATE orders SET revision=revision+1 WHERE id=? AND business_id=?')
+            ->execute([(int) $input['id'], $businessId]);
+    }
+
+    if ($action === 'update' || ($action === 'checkout' && array_key_exists('items', $input))) {
         $orderId = (int) ($input['id'] ?? 0);
         if ($orderId <= 0) {
             jsonResponse(['success' => false, 'message' => 'Valid order ID is required.'], 422);
@@ -545,8 +580,6 @@ if ($method === 'POST') {
         $calc = buildValidatedOrderLines($pdo, $businessId, $rawItems, $discountType, $discountValue, $settings);
 
         try {
-            $pdo->beginTransaction();
-
             $upd = $pdo->prepare(
                 'UPDATE orders
                  SET order_type = ?, table_id = ?, customer_name = ?, customer_phone = ?,
@@ -600,13 +633,12 @@ if ($method === 'POST') {
                     ->execute([$tableId, $businessId]);
             }
 
-            $pdo->commit();
-
-            jsonResponse([
-                'success' => true,
-                'message' => 'Order updated.',
-                'order'   => fetchFullOrder($pdo, $businessId, $orderId),
-            ]);
+            if ($action === 'update') {
+                $saved = fetchFullOrder($pdo, $businessId, $orderId);
+                $pdo->commit();
+                jsonResponse(['success' => true, 'message' => 'Order updated.', 'order' => $saved]);
+            }
+            // The checkout path below commits edits and payment together.
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -629,6 +661,7 @@ if ($method === 'POST') {
             "UPDATE orders SET status = ? WHERE id = ? AND business_id = ? AND payment_status = 'unpaid'"
         );
         $stmt->execute([$status, $orderId, $businessId]);
+        $pdo->commit();
         jsonResponse(['success' => true, 'message' => 'Order status updated.']);
     }
 
@@ -645,8 +678,6 @@ if ($method === 'POST') {
         }
 
         try {
-            $pdo->beginTransaction();
-
             $stmt = $pdo->prepare('SELECT * FROM orders WHERE id = ? AND business_id = ? LIMIT 1 FOR UPDATE');
             $stmt->execute([$orderId, $businessId]);
             $order = $stmt->fetch();
@@ -671,6 +702,7 @@ if ($method === 'POST') {
                 jsonResponse(['success' => false, 'message' => 'Amount tendered is less than the order total.'], 422);
             }
 
+            $recordCheckout($orderId, $totalAmount);
             $changeAmount  = max(0.0, round($paidAmount - $totalAmount, 2));
             $receiptNumber = $order['receipt_number'] ?: generateDocumentNumber('RCP');
 
@@ -718,6 +750,7 @@ if ($method === 'POST') {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
+            $replay();
             error_log('POS Checkout Error: ' . $e->getMessage());
             jsonResponse(['success' => false, 'message' => 'Could not complete payment.'], 500);
         }
@@ -740,7 +773,6 @@ if ($method === 'POST') {
             jsonResponse(['success' => false, 'message' => 'Paid orders cannot be cancelled. Use Refunds instead.'], 409);
         }
 
-        $pdo->beginTransaction();
         $pdo->prepare("UPDATE orders SET status = 'cancelled', payment_status = 'void' WHERE id = ? AND business_id = ?")
             ->execute([$orderId, $businessId]);
         $pdo->prepare("UPDATE order_items SET status = 'cancelled' WHERE order_id = ?")

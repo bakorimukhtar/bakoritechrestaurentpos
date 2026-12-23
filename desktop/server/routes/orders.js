@@ -2,6 +2,7 @@
 
 const { getDb, runInTransaction } = require('../db');
 const h = require('../helpers');
+const money = require('../money');
 
 const VALID_ORDER_TYPES = ['dine_in', 'takeaway', 'delivery'];
 const VALID_DISCOUNT_TYPES = ['none', 'fixed', 'percent'];
@@ -69,6 +70,7 @@ function fetchFullOrder(businessId, orderId) {
 
   return {
     id: Number(o.id),
+    revision: Number(o.revision),
     order_number: String(o.order_number),
     receipt_number: String(o.receipt_number || ''),
     order_type: String(o.order_type),
@@ -118,8 +120,6 @@ function buildValidatedOrderLines(businessId, rawItems, discountType, discountVa
   }
 
   const lines = [];
-  let subtotal = 0;
-  let taxableSub = 0;
 
   for (const line of rawItems) {
     const qty = Number(line.quantity || 0);
@@ -144,10 +144,8 @@ function buildValidatedOrderLines(businessId, rawItems, discountType, discountVa
       }
     }
 
-    const lineTotal = h.round2(unitPrice * qty);
-    subtotal += lineTotal;
-    if (isTaxable) taxableSub += lineTotal;
-
+    unitPrice = h.round2(unitPrice);
+    const lineTotal = money.cents(unitPrice) * qty / 100;
     lines.push({
       menu_item_id: menuId,
       item_name: itemName.slice(0, 150),
@@ -159,46 +157,13 @@ function buildValidatedOrderLines(businessId, rawItems, discountType, discountVa
     });
   }
 
-  subtotal = h.round2(subtotal);
   const dType = VALID_DISCOUNT_TYPES.includes(discountType) ? discountType : 'none';
-  let dVal = Math.max(0, h.round2(discountValue));
-  let discountAmount = 0;
-
-  if (dType === 'percent') {
-    dVal = Math.min(100, dVal);
-    discountAmount = h.round2(subtotal * (dVal / 100));
-  } else if (dType === 'fixed') {
-    discountAmount = Math.min(subtotal, dVal);
-  }
-
-  const afterDiscount = Math.max(0, h.round2(subtotal - discountAmount));
-  const taxableRatio = subtotal > 0 ? taxableSub / subtotal : 0;
-  const taxableBase = h.round2(afterDiscount * taxableRatio);
-
-  const taxRate = Number(settings.tax_rate || 0);
-  const taxInclusive = Boolean(settings.tax_inclusive);
-  const serviceRate = Number(settings.service_charge_rate || 0);
-  const serviceCharge = h.round2(afterDiscount * (serviceRate / 100));
-
-  let taxAmount, totalAmount;
-  if (taxInclusive && taxRate > 0) {
-    taxAmount = h.round2(taxableBase - taxableBase / (1 + taxRate / 100));
-    totalAmount = h.round2(afterDiscount + serviceCharge);
-  } else {
-    taxAmount = h.round2(taxableBase * (taxRate / 100));
-    totalAmount = h.round2(afterDiscount + taxAmount + serviceCharge);
-  }
-
+  const dVal = Math.max(0, Math.min(dType === 'percent' ? 100 : Infinity, h.round2(discountValue)));
+  const t = money.totals(lines, dType, dVal, settings);
   return {
-    lines,
-    subtotal,
-    discount_type: dType,
-    discount_value: dVal,
-    discount_amount: discountAmount,
-    tax_rate: taxRate,
-    tax_amount: taxAmount,
-    service_charge: serviceCharge,
-    total_amount: totalAmount,
+    lines, subtotal: t.subtotal, discount_type: dType, discount_value: dVal,
+    discount_amount: t.discount, tax_rate: t.taxRate, tax_amount: t.taxAmount,
+    service_charge: t.serviceCharge, total_amount: t.total,
   };
 }
 
@@ -226,6 +191,10 @@ function normalizePaymentsInput(fields, allowedMethods) {
   return payments;
 }
 
+function staleOrder() {
+  return new h.ApiError(409, 'This order changed. Reopen it from Open Orders and review the latest items.');
+}
+
 function handleOrders(req, res, method, query, fields) {
   const session = h.requireAuth(req);
   const businessId = session.business.id;
@@ -248,7 +217,7 @@ function handleOrders(req, res, method, query, fields) {
     }
 
     const rows = db.prepare(
-      `SELECT o.id, o.order_number, o.order_type, o.table_id, t.table_number, t.name AS table_name,
+      `SELECT o.id, o.revision, o.order_number, o.order_type, o.table_id, t.table_number, t.name AS table_name,
               o.customer_name, o.status, o.payment_status, o.subtotal, o.discount_amount,
               o.tax_amount, o.service_charge, o.total_amount, o.notes, o.opened_at,
               (u.first_name || ' ' || u.last_name) AS cashier_name,
@@ -264,6 +233,7 @@ function handleOrders(req, res, method, query, fields) {
 
     const orders = rows.map(r => ({
       id: Number(r.id),
+      revision: Number(r.revision),
       order_number: String(r.order_number),
       order_type: String(r.order_type),
       table_id: r.table_id != null ? Number(r.table_id) : null,
@@ -288,6 +258,24 @@ function handleOrders(req, res, method, query, fields) {
 
   if (method === 'POST') {
     const settings = h.getBusinessSettings(businessId);
+    const paying = action === 'checkout' || (action === 'create' && (fields.pay_now || fields.payments || fields.payment_method));
+    const key = String(fields.checkout_key || '');
+    const hash = paying ? require('node:crypto').createHash('sha256').update(JSON.stringify([userId, fields])).digest('hex') : null;
+
+    if (paying) {
+      if (!/^[a-zA-Z0-9_-]{16,64}$/.test(key)) throw new h.ApiError(422, 'Missing checkout identifier. Reload the sales console.');
+      const previous = db.prepare('SELECT id, checkout_hash FROM orders WHERE business_id=? AND checkout_key=?').get(businessId, key);
+      if (previous) {
+        if (previous.checkout_hash !== hash) throw new h.ApiError(409, 'This checkout was used for another payment. Check Transactions.');
+        return h.sendJson(res, { success: true, replayed: true, order: fetchFullOrder(businessId, previous.id), business: session.business, settings });
+      }
+    }
+    function recordCheckout(conn, id, total) {
+      if (fields.expected_total != null && money.cents(fields.expected_total) !== money.cents(total)) {
+        throw new h.ApiError(409, 'Prices or taxes changed. Refresh the menu and review the total.');
+      }
+      conn.prepare('UPDATE orders SET checkout_key=?, checkout_hash=? WHERE id=? AND business_id=?').run(key, hash, id, businessId);
+    }
 
     if (action === 'create') {
       const orderType = String(fields.order_type || 'dine_in').trim().toLowerCase();
@@ -341,6 +329,7 @@ function handleOrders(req, res, method, query, fields) {
           notes || null, now, payNow ? now : null
         );
         const oid = Number(resIns.lastInsertRowid);
+        if (payNow) recordCheckout(conn, oid, calc.total_amount);
 
         const lineStmt = conn.prepare(
           'INSERT INTO order_items (order_id, menu_item_id, item_name, unit_price, quantity, is_taxable, line_total, notes, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
@@ -375,7 +364,8 @@ function handleOrders(req, res, method, query, fields) {
       }, 201);
     }
 
-    if (action === 'update') {
+    // Called only inside BEGIN IMMEDIATE, including when paying a held ticket.
+    function applyEdits(conn) {
       const orderId = Number(fields.id || 0);
       if (orderId <= 0) throw new h.ApiError(422, 'Valid order ID is required.');
       const existing = db.prepare('SELECT * FROM orders WHERE id = ? AND business_id = ? LIMIT 1').get(orderId, businessId);
@@ -398,39 +388,42 @@ function handleOrders(req, res, method, query, fields) {
       const calc = buildValidatedOrderLines(businessId, fields.items, discountType, discountValue, settings);
       const now = h.localTimestamp();
 
-      runInTransaction(conn => {
-        conn.prepare(
-          `UPDATE orders
-           SET order_type = ?, table_id = ?, customer_name = ?, customer_phone = ?,
-               subtotal = ?, discount_type = ?, discount_value = ?, discount_amount = ?,
-               tax_rate = ?, tax_amount = ?, service_charge = ?, total_amount = ?, notes = ?, updated_at = ?
-           WHERE id = ? AND business_id = ?`
-        ).run(
-          orderType, tableId, customerName || null, customerPhone || null,
-          calc.subtotal, calc.discount_type, calc.discount_value, calc.discount_amount,
-          calc.tax_rate, calc.tax_amount, calc.service_charge, calc.total_amount, notes || null, now,
-          orderId, businessId
-        );
+      if (existing.revision !== Number(fields.revision)) throw staleOrder();
+      conn.prepare(
+        `UPDATE orders
+         SET order_type = ?, table_id = ?, customer_name = ?, customer_phone = ?,
+             subtotal = ?, discount_type = ?, discount_value = ?, discount_amount = ?,
+             tax_rate = ?, tax_amount = ?, service_charge = ?, total_amount = ?, notes = ?, updated_at = ?, revision = revision + 1
+         WHERE id = ? AND business_id = ?`
+      ).run(
+        orderType, tableId, customerName || null, customerPhone || null,
+        calc.subtotal, calc.discount_type, calc.discount_value, calc.discount_amount,
+        calc.tax_rate, calc.tax_amount, calc.service_charge, calc.total_amount, notes || null, now,
+        orderId, businessId
+      );
 
-        conn.prepare('DELETE FROM order_items WHERE order_id = ?').run(orderId);
-        const lineStmt = conn.prepare(
-          "INSERT INTO order_items (order_id, menu_item_id, item_name, unit_price, quantity, is_taxable, line_total, notes, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')"
-        );
-        for (const l of calc.lines) {
-          lineStmt.run(orderId, l.menu_item_id, l.item_name, l.unit_price, l.quantity, l.is_taxable, l.line_total, l.notes || null);
-        }
+      conn.prepare('DELETE FROM order_items WHERE order_id = ?').run(orderId);
+      const lineStmt = conn.prepare(
+        "INSERT INTO order_items (order_id, menu_item_id, item_name, unit_price, quantity, is_taxable, line_total, notes, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')"
+      );
+      for (const l of calc.lines) {
+        lineStmt.run(orderId, l.menu_item_id, l.item_name, l.unit_price, l.quantity, l.is_taxable, l.line_total, l.notes || null);
+      }
 
-        const oldTableId = existing.table_id != null ? Number(existing.table_id) : null;
-        if (oldTableId !== null && oldTableId !== tableId) {
-          conn.prepare("UPDATE dining_tables SET status = 'available', updated_at = ? WHERE id = ? AND business_id = ?")
-            .run(now, oldTableId, businessId);
-        }
-        if (tableId !== null && orderType === 'dine_in') {
-          conn.prepare("UPDATE dining_tables SET status = 'occupied', updated_at = ? WHERE id = ? AND business_id = ?")
-            .run(now, tableId, businessId);
-        }
-      });
+      const oldTableId = existing.table_id != null ? Number(existing.table_id) : null;
+      if (oldTableId !== null && oldTableId !== tableId) {
+        conn.prepare("UPDATE dining_tables SET status = 'available', updated_at = ? WHERE id = ? AND business_id = ?")
+          .run(now, oldTableId, businessId);
+      }
+      if (tableId !== null && orderType === 'dine_in') {
+        conn.prepare("UPDATE dining_tables SET status = 'occupied', updated_at = ? WHERE id = ? AND business_id = ?")
+          .run(now, tableId, businessId);
+      }
+      return orderId;
+    }
 
+    if (action === 'update') {
+      const orderId = runInTransaction(applyEdits);
       return h.sendJson(res, { success: true, message: 'Order updated.', order: fetchFullOrder(businessId, orderId) });
     }
 
@@ -438,8 +431,9 @@ function handleOrders(req, res, method, query, fields) {
       const orderId = Number(fields.id || 0);
       const status = String(fields.status || '').trim().toLowerCase();
       if (orderId <= 0 || !VALID_KITCHEN_STATUS.includes(status)) throw new h.ApiError(422, 'Valid order ID and status are required.');
-      db.prepare("UPDATE orders SET status = ?, updated_at = ? WHERE id = ? AND business_id = ? AND payment_status = 'unpaid'")
-        .run(status, h.localTimestamp(), orderId, businessId);
+      const changed = db.prepare("UPDATE orders SET status=?, updated_at=?, revision=revision+1 WHERE id=? AND business_id=? AND payment_status='unpaid' AND revision=?")
+        .run(status, h.localTimestamp(), orderId, businessId, Number(fields.revision || 0));
+      if (!changed.changes) throw staleOrder();
       return h.sendJson(res, { success: true, message: 'Order status updated.' });
     }
 
@@ -456,17 +450,20 @@ function handleOrders(req, res, method, query, fields) {
           throw new h.ApiError(409, 'This order is already paid or cancelled.');
         }
 
-        const totalAmount = Number(order.total_amount);
+        if (order.revision !== Number(fields.revision)) throw staleOrder();
+        if (fields.items !== undefined) applyEdits(conn);
+        const totalAmount = Number(conn.prepare('SELECT total_amount FROM orders WHERE id=?').get(orderId).total_amount);
         const paidAmount = h.round2(payments.reduce((s, p) => s + p.amount, 0));
         if (paidAmount + 0.001 < totalAmount) throw new h.ApiError(422, 'Amount tendered is less than the order total.');
 
+        recordCheckout(conn, orderId, totalAmount);
         const changeAmount = Math.max(0, h.round2(paidAmount - totalAmount));
         const receiptNumber = order.receipt_number || h.generateDocumentNumber('RCP');
         const now = h.localTimestamp();
 
         conn.prepare(
-          "UPDATE orders SET receipt_number = ?, status = 'completed', payment_status = 'paid', paid_amount = ?, change_amount = ?, paid_at = ?, updated_at = ? WHERE id = ? AND business_id = ?"
-        ).run(receiptNumber, paidAmount, changeAmount, now, now, orderId, businessId);
+          "UPDATE orders SET revision = ?, receipt_number = ?, status = 'completed', payment_status = 'paid', paid_amount = ?, change_amount = ?, paid_at = ?, updated_at = ? WHERE id = ? AND business_id = ?"
+        ).run(order.revision + 1, receiptNumber, paidAmount, changeAmount, now, now, orderId, businessId);
 
         conn.prepare("UPDATE order_items SET status = 'served' WHERE order_id = ? AND status <> 'cancelled'").run(orderId);
 
@@ -477,9 +474,10 @@ function handleOrders(req, res, method, query, fields) {
           payStmt.run(businessId, orderId, p.method, p.amount, p.reference || null, userId, now);
         }
 
-        if (order.table_id != null) {
+        const current = conn.prepare('SELECT table_id FROM orders WHERE id=?').get(orderId);
+        if (current.table_id != null) {
           conn.prepare("UPDATE dining_tables SET status = 'available', updated_at = ? WHERE id = ? AND business_id = ?")
-            .run(now, order.table_id, businessId);
+            .run(now, current.table_id, businessId);
         }
       });
 
@@ -501,8 +499,9 @@ function handleOrders(req, res, method, query, fields) {
 
       const now = h.localTimestamp();
       runInTransaction(conn => {
-        conn.prepare("UPDATE orders SET status = 'cancelled', payment_status = 'void', updated_at = ? WHERE id = ? AND business_id = ?")
-          .run(now, orderId, businessId);
+        const changed = conn.prepare("UPDATE orders SET status='cancelled', payment_status='void', updated_at=?, revision=revision+1 WHERE id=? AND business_id=? AND payment_status='unpaid' AND revision=?")
+          .run(now, orderId, businessId, Number(fields.revision || 0));
+        if (!changed.changes) throw staleOrder();
         conn.prepare("UPDATE order_items SET status = 'cancelled' WHERE order_id = ?").run(orderId);
         if (order.table_id != null) {
           conn.prepare("UPDATE dining_tables SET status = 'available', updated_at = ? WHERE id = ? AND business_id = ?")

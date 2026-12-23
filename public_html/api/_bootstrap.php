@@ -35,6 +35,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 
 /** @var PDO $pdo */
 $pdo = require dirname(__DIR__, 2) . '/config.php';
+require_once __DIR__ . '/_money.php';
 
 function jsonResponse(array $payload, int $status = 200): never
 {

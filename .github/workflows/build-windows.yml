@@ -30,6 +30,9 @@ jobs:
       - name: Install desktop dependencies
         run: npm ci
 
+      - name: Test checkout and SQLite backups
+        run: npm test
+
       - name: Build Windows NSIS Setup.exe
         run: npx electron-builder --win nsis --publish never
 

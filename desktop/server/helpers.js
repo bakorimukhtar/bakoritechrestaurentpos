@@ -280,7 +280,8 @@ function toBool(v, fallback = false) {
 }
 
 function round2(n) {
-  return Math.round((Number(n) || 0) * 100) / 100;
+  if (!Number.isFinite(Number(n)) || Math.abs(Number(n)) >= 1e12) throw new ApiError(422, 'Invalid amount.');
+  return require('./money').cents(n) / 100;
 }
 
 function localTimestamp(d = new Date()) {
