@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Print Report | Restaurant POS</title>
+<link rel="icon" href="../../assets/icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/pos.css">
+<style>
+body{background:#e4e4e0}
+.pr-toolbar{
+  position:sticky;top:0;z-index:40;
+  background:#0c0c0c;color:#fff;
+  border-bottom:1px solid #333;
+  padding:12px 20px;
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;
+}
+.pr-toolbar-left,.pr-toolbar-right{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.pr-toolbar input[type="date"]{
+  min-height:40px;padding:6px 10px;width:auto;
+  background:#1c1c1c;color:#fff;border:1px solid #555;font-size:.84rem;
+}
+.pr-toolbar .btn{min-height:40px;padding:0 16px;font-size:.86rem}
+.pr-toolbar .btn.ghost-dark{background:#1b1b1b;color:#fff;border:1px solid #666}
+.pr-toolbar .btn.ghost-dark:hover{background:#2b2b2b;filter:none}
+.pr-toolbar .btn.white{background:#fff;color:#0c0c0c;border-color:#fff}
+.pr-toolbar .btn.white:hover{background:#e9e9e5;filter:none}
+
+.pr-stage{
+  width:100%;
+  max-width:900px;
+  margin:22px auto 40px;
+  padding:0 16px;
+}
+
+/* A4 Paper Document */
+.report-sheet{
+  background:#fff;
+  color:#0c0c0c;
+  border:1px solid #cfcfcb;
+  border-radius:2px;
+  padding:34px 36px;
+  box-shadow:0 8px 28px rgba(0,0,0,.09);
+  display:flex;
+  flex-direction:column;
+  gap:22px;
+}
+
+/* Letterhead */
+.rpt-head{
+  display:flex;
+  justify-content:space-between;
+  align-items:flex-start;
+  gap:20px;
+  padding-bottom:18px;
+  border-bottom:3px solid #0c0c0c;
+}
+.rpt-biz{display:flex;align-items:flex-start;gap:16px;min-width:0}
+.rpt-logo-wrap{
+  width:84px;height:84px;flex:none;
+  border:1px solid #cfcfcb;border-radius:2px;
+  background:#fff;padding:6px;
+  display:flex;align-items:center;justify-content:center;
+}
+.rpt-logo-wrap img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.rpt-logo-fb{font-size:1.35rem;font-weight:800;color:#0c0c0c}
+.rpt-biz-info{min-width:0}
+.rpt-biz-info h1{font-size:1.45rem;font-weight:800;line-height:1.15;letter-spacing:.02em;text-transform:uppercase}
+.rpt-biz-meta{margin-top:6px;display:grid;gap:2px;font-size:.8rem;color:#3d3d3d;line-height:1.45}
+.rpt-biz-meta b{color:#0c0c0c;font-weight:700}
+
+.rpt-doc{text-align:right;flex:none}
+.rpt-doc-tag{
+  display:inline-block;
+  background:#0c0c0c;color:#fff;
+  padding:5px 10px;border-radius:2px;
+  font-size:.72rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;
+}
+.rpt-doc-meta{margin-top:10px;display:grid;gap:3px;font-size:.78rem;color:#444}
+.rpt-doc-meta strong{color:#0c0c0c;font-weight:700}
+
+/* Financial Summary Grid */
+.rpt-section{display:grid;gap:10px;break-inside:avoid;page-break-inside:avoid}
+.rpt-sec-title{
+  font-size:.78rem;font-weight:800;text-transform:uppercase;letter-spacing:.07em;
+  color:#0c0c0c;padding-bottom:6px;border-bottom:1px solid #0c0c0c;
+  display:flex;justify-content:space-between;align-items:center;
+}
+.rpt-sec-title span{font-weight:600;color:#5c5c5c;letter-spacing:0;text-transform:none}
+
+.rpt-kpis{
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:10px;
+}
+.rpt-kpi{
+  border:1px solid #cfcfcb;border-radius:2px;
+  padding:12px 14px;background:#fafaf8;
+}
+.rpt-kpi.primary{background:#0c0c0c;border-color:#0c0c0c;color:#fff}
+.rpt-kpi.primary span,.rpt-kpi.primary small{color:#cfcfcb}
+.rpt-kpi span{display:block;font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#5c5c5c}
+.rpt-kpi strong{display:block;font-size:1.3rem;font-weight:800;margin-top:4px;font-variant-numeric:tabular-nums}
+.rpt-kpi small{display:block;font-size:.74rem;color:#5c5c5c;margin-top:3px}
+
+/* Two-column tables row */
+.rpt-two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+
+/* Compact Print Tables */
+table.rpt-table{width:100%;border-collapse:collapse;font-size:.8rem}
+table.rpt-table th{
+  text-align:left;padding:7px 9px;
+  background:#f2f2f0;border-top:1px solid #0c0c0c;border-bottom:1px solid #0c0c0c;
+  font-size:.69rem;text-transform:uppercase;letter-spacing:.04em;color:#222;
+}
+table.rpt-table td{padding:7px 9px;border-bottom:1px solid #e2e2de;vertical-align:top}
+table.rpt-table tr{break-inside:avoid;page-break-inside:avoid}
+table.rpt-table .r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.rpt-table tfoot td{font-weight:800;background:#fafaf8;border-top:1px solid #0c0c0c;border-bottom:1px solid #0c0c0c}
+
+.mini-bar{height:6px;background:#e7e7e3;margin-top:4px;border-radius:1px;overflow:hidden}
+.mini-bar i{display:block;height:100%;background:#0c0c0c}
+
+/* Signatures & Document Footer */
+.rpt-signoffs{
+  display:grid;grid-template-columns:1fr 1fr;gap:36px;
+  margin-top:10px;padding-top:16px;
+  break-inside:avoid;page-break-inside:avoid;
+}
+.sig-box{padding-top:26px;border-top:1px solid #0c0c0c;font-size:.76rem;color:#444}
+.sig-box strong{display:block;color:#0c0c0c;font-size:.8rem}
+
+.rpt-footer{
+  margin-top:6px;padding-top:10px;border-top:1px solid #cfcfcb;
+  display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;
+  font-size:.72rem;color:#5c5c5c;
+}
+
+@media(max-width:760px){
+  .report-sheet{padding:20px 16px}
+  .rpt-head{flex-direction:column}
+  .rpt-doc{text-align:left}
+  .rpt-kpis{grid-template-columns:1fr 1fr}
+  .rpt-two-col,.rpt-signoffs{grid-template-columns:1fr}
+}
+@media(max-width:460px){
+  .rpt-kpis{grid-template-columns:1fr}
+}
+
+@page{
+  size:A4 portrait;
+  margin:12mm;
+}
+@media print{
+  *{-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important}
+  body{background:#fff !important}
+  .pr-toolbar{display:none !important}
+  .pr-stage{max-width:none;margin:0;padding:0}
+  .report-sheet{border:0;box-shadow:none;padding:0;gap:16px}
+}
+</style>
+</head>
+<body class="auth-loading">
+
+<!-- Screen-only Controls Bar -->
+<div class="pr-toolbar no-print">
+  <div class="pr-toolbar-left">
+    <a href="reports.html" class="btn ghost-dark">&larr; Back to Reports</a>
+    <input type="date" id="prDateFrom" aria-label="From date">
+    <span style="color:#999;font-size:.82rem">to</span>
+    <input type="date" id="prDateTo" aria-label="To date">
+    <button type="button" class="btn ghost-dark" id="prRefreshBtn">Update</button>
+  </div>
+  <div class="pr-toolbar-right">
+    <button type="button" class="btn ghost-dark" id="prPrintBtn">Print Report</button>
+    <button type="button" class="btn white" id="prPdfBtn">Download PDF</button>
+  </div>
+</div>
+
+<!-- Printable A4 Report Sheet -->
+<div class="pr-stage">
+  <article class="report-sheet" id="reportSheet">
+    <!-- Business Letterhead -->
+    <header class="rpt-head">
+      <div class="rpt-biz">
+        <div class="rpt-logo-wrap" id="rptLogoWrap"></div>
+        <div class="rpt-biz-info">
+          <h1 id="rptBizName">Restaurant Name</h1>
+          <div class="rpt-biz-meta">
+            <div id="rptBizAddress"></div>
+            <div><b>Phone:</b> <span id="rptBizPhone"></span> &nbsp;|&nbsp; <b>Email:</b> <span id="rptBizEmail"></span></div>
+            <div><b>Registration No:</b> <span id="rptBizReg"></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="rpt-doc">
+        <span class="rpt-doc-tag">Sales &amp; Performance Report</span>
+        <div class="rpt-doc-meta">
+          <div>Period: <strong id="rptPeriod" class="num"></strong></div>
+          <div>Generated: <strong id="rptGenerated" class="num"></strong></div>
+          <div>Prepared By: <strong id="rptPreparedBy"></strong></div>
+          <div>Report Ref: <strong id="rptRef" class="num"></strong></div>
+        </div>
+      </div>
+    </header>
+
+    <!-- 1. Executive Summary -->
+    <section class="rpt-section">
+      <div class="rpt-sec-title">1. Executive Financial Summary <span id="rptCurrencyNote"></span></div>
+      <div class="rpt-kpis">
+        <div class="rpt-kpi primary">
+          <span>Net Sales</span>
+          <strong id="rNet">₦0.00</strong>
+          <small id="rOpenNote">0 open orders</small>
+        </div>
+        <div class="rpt-kpi">
+          <span>Gross Sales</span>
+          <strong id="rGross">₦0.00</strong>
+          <small id="rOrders">0 completed orders</small>
+        </div>
+        <div class="rpt-kpi">
+          <span>Avg Order Value</span>
+          <strong id="rAvg">₦0.00</strong>
+          <small id="rItems">0 items sold</small>
+        </div>
+        <div class="rpt-kpi">
+          <span>Tax Collected</span>
+          <strong id="rTax">₦0.00</strong>
+          <small id="rSvc">Service Charge: ₦0.00</small>
+        </div>
+        <div class="rpt-kpi">
+          <span>Discounts Given</span>
+          <strong id="rDisc">₦0.00</strong>
+          <small>Total order reductions</small>
+        </div>
+        <div class="rpt-kpi">
+          <span>Refunds Issued</span>
+          <strong id="rRef" style="color:#c5362b">₦0.00</strong>
+          <small id="rRefCnt">0 refunds</small>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Payment Methods & Order Types -->
+    <div class="rpt-two-col">
+      <section class="rpt-section">
+        <div class="rpt-sec-title">2. Sales by Payment Method</div>
+        <div class="table-wrap" id="rPaymentTable"></div>
+      </section>
+      <section class="rpt-section">
+        <div class="rpt-sec-title">3. Sales by Order Type</div>
+        <div class="table-wrap" id="rOrderTypeTable"></div>
+      </section>
+    </div>
+
+    <!-- 4. Daily Sales & Category Breakdown -->
+    <div class="rpt-two-col">
+      <section class="rpt-section">
+        <div class="rpt-sec-title">4. Daily Sales Breakdown</div>
+        <div class="table-wrap" id="rDailyTable"></div>
+      </section>
+      <section class="rpt-section">
+        <div class="rpt-sec-title">5. Sales by Menu Category</div>
+        <div class="table-wrap" id="rCategoryTable"></div>
+      </section>
+    </div>
+
+    <!-- 6. Top Selling Items -->
+    <section class="rpt-section">
+      <div class="rpt-sec-title">6. Top Selling Menu Items</div>
+      <div class="table-wrap" id="rTopItemsTable"></div>
+    </section>
+
+    <!-- 7. Staff Performance -->
+    <section class="rpt-section">
+      <div class="rpt-sec-title">7. Staff Sales Performance</div>
+      <div class="table-wrap" id="rStaffTable"></div>
+    </section>
+
+    <!-- 8. Refunds Audit Table (only displayed when refunds occurred in period) -->
+    <section class="rpt-section" id="rRefundsSection" hidden>
+      <div class="rpt-sec-title">8. Refunds Breakdown</div>
+      <div class="table-wrap" id="rRefundsTable"></div>
+    </section>
+
+    <!-- Sign-off & Footer -->
+    <div class="rpt-signoffs">
+      <div class="sig-box">
+        <strong id="sigPrepared">Prepared By</strong>
+        <span>Signature &amp; Date</span>
+      </div>
+      <div class="sig-box">
+        <strong>Verified / Approved By</strong>
+        <span>Manager / Owner Signature &amp; Date</span>
+      </div>
+    </div>
+
+    <footer class="rpt-footer">
+      <span id="rptFootLeft"></span>
+      <span>Powered by Bakori Tech Ltd</span>
+    </footer>
+  </article>
+</div>
+
+<!-- Direct client-side PDF generator (gracefully falls back to browser Save-as-PDF if offline) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="js/auth.js"></script>
+<script src="js/navigation.js"></script>
+<script src="js/print-report.js"></script>
+</body>
+</html>

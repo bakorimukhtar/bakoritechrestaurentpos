@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transactions | Restaurant POS</title>
+<link rel="icon" href="../../assets/icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/pos.css">
+<style>
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;border-top:1px solid var(--border);background:var(--surface-alt);flex-wrap:wrap}
+.pager span{font-size:.84rem;color:var(--ink-muted);font-weight:600}
+</style>
+</head>
+<body class="auth-loading">
+<header id="posHeader"></header>
+
+<main class="pos-main">
+  <div class="page-bar">
+    <div>
+      <h2>Transactions &amp; Receipts</h2>
+      <p>Review completed sales, search receipts, and reprint customer copies.</p>
+    </div>
+    <div class="bar-actions">
+      <a href="console.html" class="btn">+ New Sale</a>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi" style="--kpi-c:#0c0c0c"><span>Transactions</span><strong id="kCount">0</strong></div>
+    <div class="kpi" style="--kpi-c:#2563a8"><span>Gross Sales</span><strong id="kGross">₦0.00</strong></div>
+    <div class="kpi" style="--kpi-c:#c5362b"><span>Refunded</span><strong id="kRef">₦0.00</strong></div>
+    <div class="kpi" style="--kpi-c:#0f8a5f"><span>Net Collected</span><strong id="kNet">₦0.00</strong></div>
+  </div>
+
+  <form class="filter-bar" id="filterForm">
+    <div class="field">
+      <label for="dateFrom">From</label>
+      <input type="date" id="dateFrom">
+    </div>
+    <div class="field">
+      <label for="dateTo">To</label>
+      <input type="date" id="dateTo">
+    </div>
+    <div class="field" style="min-width:140px">
+      <label for="payMethod">Payment</label>
+      <select id="payMethod">
+        <option value="">All methods</option>
+        <option value="cash">Cash</option>
+        <option value="card">Card</option>
+        <option value="transfer">Transfer</option>
+        <option value="mobile">Mobile</option>
+      </select>
+    </div>
+    <div class="field" style="min-width:140px">
+      <label for="orderType">Order Type</label>
+      <select id="orderType">
+        <option value="">All types</option>
+        <option value="dine_in">Dine-In</option>
+        <option value="takeaway">Takeaway</option>
+        <option value="delivery">Delivery</option>
+      </select>
+    </div>
+    <div class="field" style="min-width:140px">
+      <label for="statusFilter">Status</label>
+      <select id="statusFilter">
+        <option value="">All</option>
+        <option value="paid">Paid</option>
+        <option value="partially_refunded">Partial Refund</option>
+        <option value="refunded">Refunded</option>
+      </select>
+    </div>
+    <div class="field grow">
+      <label for="searchInput">Search</label>
+      <input type="search" id="searchInput" placeholder="Receipt #, Order #, customer...">
+    </div>
+    <button type="submit" class="btn">Apply</button>
+  </form>
+
+  <div class="card">
+    <div class="card-head"><h3>Sales History</h3></div>
+    <div class="table-wrap" id="txTableWrap"></div>
+    <div class="pager" id="pager" hidden>
+      <span id="pagerInfo"></span>
+      <div style="display:flex;gap:8px">
+        <button type="button" class="btn sm alt" id="prevPage">Previous</button>
+        <button type="button" class="btn sm alt" id="nextPage">Next</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- Receipt Detail Modal -->
+<dialog class="pos-modal" id="receiptModal">
+  <div class="modal-head">
+    <h3>Receipt Details</h3>
+    <button type="button" class="btn sm alt" id="closeReceipt">Close</button>
+  </div>
+  <div class="modal-body" id="receiptBody"></div>
+  <div class="modal-foot">
+    <a class="btn danger-outline" id="refundLink" href="refunds.html" hidden>Issue Refund</a>
+    <button type="button" class="btn" id="printReceiptBtn">Print Receipt</button>
+  </div>
+</dialog>
+
+<script src="js/auth.js"></script>
+<script src="js/navigation.js"></script>
+<script src="js/keyboard.js"></script>
+<script src="js/transactions.js"></script>
+</body>
+</html>

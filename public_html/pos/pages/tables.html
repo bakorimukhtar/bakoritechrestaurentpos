@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tables | Restaurant POS</title>
+<link rel="icon" href="../../assets/icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/pos.css">
+<style>
+.tables-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.tcard{background:#fff;border:1px solid var(--border);border-top:6px solid var(--tc,var(--ink));border-radius:var(--radius);padding:16px;display:flex;flex-direction:column;justify-content:space-between;gap:14px}
+.tcard-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.tcard-num{font-size:1.45rem;font-weight:800;line-height:1.1}
+.tcard-sub{font-size:.82rem;color:var(--ink-muted);margin-top:2px}
+.tcard-order{background:var(--surface-alt);border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;font-size:.82rem;display:grid;gap:3px}
+.tcard-order strong{font-size:.98rem;font-variant-numeric:tabular-nums}
+.tcard-foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tcard-foot select{min-height:36px;padding:4px 8px;font-size:.82rem;width:auto;flex:1 1 110px}
+</style>
+</head>
+<body class="auth-loading">
+<header id="posHeader"></header>
+
+<main class="pos-main">
+  <div class="page-bar">
+    <div>
+      <h2>Tables &amp; Seating</h2>
+      <p>Monitor live seating status, manage sections, and open dine-in orders.</p>
+    </div>
+    <div class="bar-actions">
+      <button type="button" class="btn alt" id="refreshBtn">Refresh</button>
+      <button type="button" class="btn" id="addTableBtn" hidden>+ Add Table</button>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi" style="--kpi-c:#0c0c0c"><span>Total Tables</span><strong id="kTotal">0</strong></div>
+    <div class="kpi" style="--kpi-c:#0f8a5f"><span>Available</span><strong id="kAvail">0</strong></div>
+    <div class="kpi" style="--kpi-c:#c5362b"><span>Occupied</span><strong id="kOcc">0</strong></div>
+    <div class="kpi" style="--kpi-c:#b4571b"><span>Reserved</span><strong id="kRes">0</strong></div>
+    <div class="kpi" style="--kpi-c:#2563a8"><span>Cleaning</span><strong id="kClean">0</strong></div>
+  </div>
+
+  <div class="filter-bar">
+    <div class="tabs" id="sectionTabs" style="flex:1"></div>
+    <div class="field" style="min-width:170px">
+      <label for="statusFilter">Status</label>
+      <select id="statusFilter">
+        <option value="">All statuses</option>
+        <option value="available">Available</option>
+        <option value="occupied">Occupied</option>
+        <option value="reserved">Reserved</option>
+        <option value="cleaning">Cleaning</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="tables-grid" id="tablesGrid"></div>
+</main>
+
+<!-- Add / Edit Table Modal -->
+<dialog class="pos-modal sm" id="tableModal">
+  <div class="modal-head">
+    <h3 id="tableModalTitle">Add Table</h3>
+    <button type="button" class="btn sm alt" id="closeTableModal">Close</button>
+  </div>
+  <form id="tableForm">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field">
+          <label>Table Number / Code</label>
+          <input type="text" name="table_number" placeholder="e.g. T1, VIP-2" maxlength="30" required>
+        </div>
+        <div class="field">
+          <label>Seating Capacity</label>
+          <input type="number" name="capacity" min="1" max="100" value="4" required>
+        </div>
+        <div class="field wide">
+          <label>Table Label (Optional)</label>
+          <input type="text" name="name" placeholder="e.g. Window Booth" maxlength="80">
+        </div>
+        <div class="field">
+          <label>Section / Zone</label>
+          <input type="text" name="section" value="Main Hall" maxlength="80" required>
+        </div>
+        <div class="field">
+          <label>Status</label>
+          <select name="status">
+            <option value="available">Available</option>
+            <option value="occupied">Occupied</option>
+            <option value="reserved">Reserved</option>
+            <option value="cleaning">Cleaning</option>
+          </select>
+        </div>
+      </div>
+      <p id="tableFormErr" class="alert error" hidden></p>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn danger-outline" id="deleteTableBtn" hidden>Delete</button>
+      <button type="button" class="btn alt" id="cancelTableModal">Cancel</button>
+      <button type="submit" class="btn" id="saveTableBtn">Save Table</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="js/auth.js"></script>
+<script src="js/navigation.js"></script>
+<script src="js/keyboard.js"></script>
+<script src="js/tables.js"></script>
+</body>
+</html>

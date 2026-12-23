@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Refunds | Restaurant POS</title>
+<link rel="icon" href="../../assets/icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/pos.css">
+<style>
+.refund-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.order-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;padding:12px;background:var(--surface-alt);border:1px solid var(--border);border-radius:var(--radius)}
+.order-meta span{display:block;font-size:.72rem;text-transform:uppercase;color:var(--ink-muted);font-weight:700}
+.order-meta strong{display:block;font-size:1rem;margin-top:2px;font-variant-numeric:tabular-nums}
+.rf-item-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #ecece8}
+.rf-item-row input[type="number"]{width:84px;min-height:36px;padding:4px 8px;text-align:center}
+@media(max-width:960px){.refund-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body class="auth-loading">
+<header id="posHeader"></header>
+
+<main class="pos-main">
+  <div class="page-bar">
+    <div>
+      <h2>Refunds</h2>
+      <p>Look up a receipt to issue full, partial, or item-level refunds and track return history.</p>
+    </div>
+  </div>
+
+  <!-- Issue Refund Card -->
+  <section class="card" id="processSection">
+    <div class="card-head">
+      <h3>Process a Refund</h3>
+      <span id="roleNotice" class="badge muted" hidden>Manager / Admin Only</span>
+    </div>
+    <div class="card-body" style="display:grid;gap:16px">
+      <form id="lookupForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+        <div class="field grow">
+          <label for="lookupInput">Receipt Number or Order Number</label>
+          <input type="search" id="lookupInput" placeholder="e.g. RCP-20261223-XXXXXX" required>
+        </div>
+        <button type="submit" class="btn" id="lookupBtn">Find Receipt</button>
+      </form>
+      <p id="lookupErr" class="alert error" hidden></p>
+
+      <div id="orderResult" hidden style="display:grid;gap:16px">
+        <div class="order-meta" id="orderMeta"></div>
+
+        <div class="refund-grid">
+          <div class="card" style="box-shadow:none">
+            <div class="card-head"><h3>Order Items</h3></div>
+            <div class="card-body" id="orderItemsList"></div>
+          </div>
+
+          <form id="refundForm" class="card" style="box-shadow:none">
+            <div class="card-head"><h3>Refund Details</h3></div>
+            <div class="card-body" style="display:grid;gap:12px">
+              <div class="tabs" id="refundModeTabs">
+                <button type="button" class="tab active" data-mode="full">Full Refund</button>
+                <button type="button" class="tab" data-mode="amount">Custom Amount</button>
+                <button type="button" class="tab" data-mode="items">By Items</button>
+              </div>
+              <div class="field" id="customAmountField" hidden>
+                <label for="refundAmount">Refund Amount</label>
+                <input type="number" id="refundAmount" min="0.01" step="0.01">
+              </div>
+              <div class="field">
+                <label for="refundMethod">Refund Method</label>
+                <select id="refundMethod">
+                  <option value="cash">Cash</option>
+                  <option value="card">Card</option>
+                  <option value="transfer">Bank Transfer</option>
+                  <option value="mobile">Mobile Money</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="refundReason">Reason for Refund</label>
+                <textarea id="refundReason" rows="2" maxlength="500" placeholder="Explain why this payment is being returned..." required></textarea>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:var(--surface-alt);border:1px solid var(--ink);border-radius:var(--radius)">
+                <span style="font-weight:700">Amount to Refund</span>
+                <strong id="computedRefundDisplay" class="num" style="font-size:1.25rem;color:var(--c-red)">₦0.00</strong>
+              </div>
+              <p id="refundErr" class="alert error" hidden></p>
+              <button type="submit" class="btn danger lg block" id="submitRefundBtn">Process Refund</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Refund History -->
+  <div class="kpi-grid">
+    <div class="kpi" style="--kpi-c:#0c0c0c"><span>Refunds in Period</span><strong id="kRefCount">0</strong></div>
+    <div class="kpi" style="--kpi-c:#c5362b"><span>Total Refunded</span><strong id="kRefSum">₦0.00</strong></div>
+  </div>
+
+  <form class="filter-bar" id="historyFilter">
+    <div class="field">
+      <label for="dateFrom">From</label>
+      <input type="date" id="dateFrom">
+    </div>
+    <div class="field">
+      <label for="dateTo">To</label>
+      <input type="date" id="dateTo">
+    </div>
+    <div class="field" style="min-width:150px">
+      <label for="methodFilter">Method</label>
+      <select id="methodFilter">
+        <option value="">All methods</option>
+        <option value="cash">Cash</option>
+        <option value="card">Card</option>
+        <option value="transfer">Transfer</option>
+        <option value="mobile">Mobile</option>
+      </select>
+    </div>
+    <div class="field grow">
+      <label for="histSearch">Search</label>
+      <input type="search" id="histSearch" placeholder="Refund #, Receipt #, reason...">
+    </div>
+    <button type="submit" class="btn">Filter</button>
+  </form>
+
+  <div class="card">
+    <div class="card-head"><h3>Refund History</h3></div>
+    <div class="table-wrap" id="refundHistoryWrap"></div>
+  </div>
+</main>
+
+<script src="js/auth.js"></script>
+<script src="js/navigation.js"></script>
+<script src="js/keyboard.js"></script>
+<script src="js/refunds.js"></script>
+</body>
+</html>

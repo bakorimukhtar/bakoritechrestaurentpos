@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reports | Restaurant POS</title>
+<link rel="icon" href="../../assets/icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/pos.css">
+<style>
+.rep-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.bar-list{display:grid;gap:12px}
+.bar-row{display:grid;gap:5px}
+.bar-meta{display:flex;justify-content:space-between;gap:8px;font-size:.84rem}
+.bar-meta strong{font-variant-numeric:tabular-nums}
+.bar-track{height:10px;background:#e8e8e4;border-radius:1px;overflow:hidden}
+.bar-fill{height:100%;background:var(--ink)}
+@media(max-width:960px){.rep-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body class="auth-loading">
+<header id="posHeader"></header>
+
+<main class="pos-main">
+  <div class="page-bar">
+    <div>
+      <h2>Sales &amp; Performance Reports</h2>
+      <p id="rangeSubtitle">Live financial overview and operational breakdown.</p>
+    </div>
+    <div class="bar-actions no-print">
+      <button type="button" class="btn alt" id="printReportBtn">Print Report</button>
+      <button type="button" class="btn" id="downloadPdfBtn">Download PDF</button>
+    </div>
+  </div>
+
+  <div class="filter-bar no-print">
+    <div class="tabs" id="periodTabs">
+      <button type="button" class="tab active" data-period="today">Today</button>
+      <button type="button" class="tab" data-period="7d">Last 7 Days</button>
+      <button type="button" class="tab" data-period="30d">Last 30 Days</button>
+      <button type="button" class="tab" data-period="month">This Month</button>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-left:auto">
+      <div class="field">
+        <label for="dateFrom">From</label>
+        <input type="date" id="dateFrom">
+      </div>
+      <div class="field">
+        <label for="dateTo">To</label>
+        <input type="date" id="dateTo">
+      </div>
+      <button type="button" class="btn" id="applyDatesBtn">Apply</button>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi" style="--kpi-c:#0c0c0c"><span>Net Sales</span><strong id="kNet">₦0.00</strong><small id="kOpenSnap">0 open orders</small></div>
+    <div class="kpi" style="--kpi-c:#0f8a5f"><span>Gross Sales</span><strong id="kGross">₦0.00</strong><small id="kOrders">0 orders</small></div>
+    <div class="kpi" style="--kpi-c:#2563a8"><span>Avg Order Value</span><strong id="kAvg">₦0.00</strong><small id="kItems">0 items sold</small></div>
+    <div class="kpi" style="--kpi-c:#7a4bb0"><span>Tax Collected</span><strong id="kTax">₦0.00</strong><small id="kSvc">Service: ₦0.00</small></div>
+    <div class="kpi" style="--kpi-c:#b4571b"><span>Discounts</span><strong id="kDisc">₦0.00</strong><small>Total reductions</small></div>
+    <div class="kpi" style="--kpi-c:#c5362b"><span>Refunds</span><strong id="kRef">₦0.00</strong><small id="kRefCnt">0 refunds</small></div>
+  </div>
+
+  <div class="rep-grid">
+    <section class="card">
+      <div class="card-head"><h3>Daily Sales Trend</h3></div>
+      <div class="card-body" id="dailyChart"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h3>Payment Methods</h3></div>
+      <div class="card-body" id="paymentChart"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h3>Order Types</h3></div>
+      <div class="card-body" id="orderTypeChart"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h3>Sales by Category</h3></div>
+      <div class="card-body" id="categoryChart"></div>
+    </section>
+  </div>
+
+  <div class="rep-grid">
+    <section class="card">
+      <div class="card-head"><h3>Top Selling Items</h3></div>
+      <div class="table-wrap" id="topItemsWrap"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h3>Sales by Staff</h3></div>
+      <div class="table-wrap" id="staffWrap"></div>
+    </section>
+  </div>
+</main>
+
+<script src="js/auth.js"></script>
+<script src="js/navigation.js"></script>
+<script src="js/keyboard.js"></script>
+<script src="js/reports.js"></script>
+</body>
+</html>

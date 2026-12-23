@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Menu Manager | Restaurant POS</title>
+<link rel="icon" href="../../assets/icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/pos.css">
+<style>
+.item-cell{display:flex;align-items:center;gap:12px;min-width:200px}
+.item-thumb{width:46px;height:46px;flex:none;border:1px solid var(--border);border-radius:var(--radius);object-fit:cover;background:var(--surface-alt);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.8rem;color:var(--ink-muted)}
+.img-preview{max-height:110px;border:1px solid var(--border);border-radius:var(--radius);padding:4px;background:#fff;object-fit:contain}
+.cat-item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius);background:#fff}
+</style>
+</head>
+<body class="auth-loading">
+<header id="posHeader"></header>
+
+<main class="pos-main">
+  <div class="page-bar">
+    <div>
+      <h2>Menu &amp; Pricing</h2>
+      <p>Organize categories, update prices, upload dish photos, and control availability.</p>
+    </div>
+    <div class="bar-actions" id="mgrActions" hidden>
+      <button type="button" class="btn alt" id="manageCatsBtn">Categories</button>
+      <button type="button" class="btn" id="addItemBtn">+ Add Menu Item</button>
+    </div>
+  </div>
+
+  <div class="filter-bar">
+    <div class="field grow">
+      <label for="searchInput">Search</label>
+      <input type="search" id="searchInput" placeholder="Search by item name, SKU, or description...">
+    </div>
+    <div class="field" style="min-width:190px">
+      <label for="catFilter">Category</label>
+      <select id="catFilter"><option value="">All categories</option></select>
+    </div>
+    <div class="field" style="min-width:170px">
+      <label for="availFilter">Availability</label>
+      <select id="availFilter">
+        <option value="">All items</option>
+        <option value="1">Available only</option>
+        <option value="0">Sold out only</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h3>Menu Items (<span id="itemCount">0</span>)</h3>
+    </div>
+    <div class="table-wrap" id="menuTableWrap"></div>
+  </div>
+</main>
+
+<!-- Add / Edit Menu Item Modal -->
+<dialog class="pos-modal" id="itemModal">
+  <div class="modal-head">
+    <h3 id="itemModalTitle">Add Menu Item</h3>
+    <button type="button" class="btn sm alt" id="closeItemModal">Close</button>
+  </div>
+  <form id="itemForm">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field wide">
+          <label>Item Name</label>
+          <input type="text" name="name" maxlength="150" required>
+        </div>
+        <div class="field">
+          <label>Category</label>
+          <select name="category_id" id="itemCatSelect"><option value="">Uncategorized</option></select>
+        </div>
+        <div class="field">
+          <label>SKU / Code (Optional)</label>
+          <input type="text" name="sku" maxlength="50" placeholder="e.g. GRILL-01">
+        </div>
+        <div class="field">
+          <label>Selling Price</label>
+          <input type="number" name="price" min="0" step="0.01" required>
+        </div>
+        <div class="field">
+          <label>Cost Price (Optional)</label>
+          <input type="number" name="cost_price" min="0" step="0.01" value="0">
+        </div>
+        <div class="field wide">
+          <label>Description (Optional)</label>
+          <textarea name="description" rows="2" maxlength="500"></textarea>
+        </div>
+        <div class="field wide">
+          <label>Photo (PNG, JPG, WEBP &le; 2 MB)</label>
+          <input type="file" name="image" accept="image/png,image/jpeg,image/webp">
+          <div id="imgPreviewWrap" style="margin-top:8px;display:flex;align-items:center;gap:12px" hidden>
+            <img id="imgPreview" class="img-preview" alt="">
+            <label class="checkbox-row"><input type="checkbox" name="remove_image"> Remove current image</label>
+          </div>
+        </div>
+        <div class="field">
+          <label class="checkbox-row"><input type="checkbox" name="is_available" checked> Available for sale</label>
+        </div>
+        <div class="field">
+          <label class="checkbox-row"><input type="checkbox" name="is_taxable" checked> Subject to tax (VAT)</label>
+        </div>
+      </div>
+      <p id="itemFormErr" class="alert error" hidden></p>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn danger-outline" id="deleteItemBtn" hidden>Delete</button>
+      <button type="button" class="btn alt" id="cancelItemModal">Cancel</button>
+      <button type="submit" class="btn" id="saveItemBtn">Save Item</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Categories Manager Modal -->
+<dialog class="pos-modal" id="catsModal">
+  <div class="modal-head">
+    <h3>Menu Categories</h3>
+    <button type="button" class="btn sm alt" id="closeCatsModal">Close</button>
+  </div>
+  <div class="modal-body">
+    <form id="catForm" class="form-grid" style="align-items:end">
+      <input type="hidden" name="id">
+      <div class="field">
+        <label>Category Name</label>
+        <input type="text" name="name" maxlength="100" placeholder="e.g. Drinks, Grills" required>
+      </div>
+      <div class="field">
+        <label>Sort Order</label>
+        <input type="number" name="sort_order" value="0">
+      </div>
+      <div class="field wide">
+        <label>Description (Optional)</label>
+        <input type="text" name="description" maxlength="300">
+      </div>
+      <div class="wide" style="display:flex;gap:8px">
+        <button type="submit" class="btn" id="saveCatBtn">Add Category</button>
+        <button type="button" class="btn alt" id="resetCatBtn" hidden>Cancel Edit</button>
+      </div>
+    </form>
+    <p id="catFormErr" class="alert error" hidden></p>
+    <div id="catsList" style="display:grid;gap:8px;margin-top:6px"></div>
+  </div>
+</dialog>
+
+<script src="js/auth.js"></script>
+<script src="js/navigation.js"></script>
+<script src="js/keyboard.js"></script>
+<script src="js/menu.js"></script>
+</body>
+</html>

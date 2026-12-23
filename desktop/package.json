@@ -1,0 +1,75 @@
+{
+  "name": "bakori-restaurant-pos",
+  "version": "1.0.0",
+  "description": "Bakori Tech Ltd - Offline Restaurant Point of Sale Desktop Application",
+  "author": "Bakori Tech Ltd",
+  "license": "PROPRIETARY",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win nsis",
+    "build:dir": "electron-builder --win --dir"
+  },
+  "build": {
+    "appId": "tech.bakori.restaurantpos",
+    "productName": "Bakori Restaurant POS",
+    "copyright": "Copyright © 2026 Bakori Tech Ltd",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "server/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../public_html",
+        "to": "public_html",
+        "filter": [
+          "**/*",
+          "!api/**",
+          "!uploads/**",
+          "!.htaccess"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "Bakori-Restaurant-POS-Setup-${version}.${ext}",
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Bakori Restaurant POS",
+      "include": "build/installer.nsh",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "bakorimukhtar",
+        "repo": "bakoritechrestaurentpos",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "devDependencies": {
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12"
+  }
+}

@@ -1,0 +1,12 @@
+# Dependencies & build output
+desktop/node_modules/
+desktop/dist/
+
+# Local uploaded files & logs
+public_html/uploads/logos/*
+public_html/uploads/menu/*
+!public_html/uploads/.htaccess
+
+# Local DB credentials / OS clutter
+.DS_Store
+Thumbs.db

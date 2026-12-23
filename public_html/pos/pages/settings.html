@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings | Restaurant POS</title>
+<link rel="icon" href="../../assets/icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/pos.css">
+<style>
+.logo-edit-row{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.logo-edit-preview{width:84px;height:84px;border:1px solid var(--border);border-radius:var(--radius);background:#fff;padding:6px;object-fit:contain}
+.cfg-box{border:1px solid var(--border);border-radius:var(--radius);padding:16px;background:var(--surface-alt);display:grid;gap:14px}
+.cfg-box legend,.cfg-title{font-size:.82rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--ink)}
+.cfg-sub{border:1px solid var(--border);border-radius:var(--radius);padding:14px;background:#fff;display:grid;gap:14px}
+.method-pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.inline-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:640px){.inline-pair{grid-template-columns:1fr}}
+</style>
+</head>
+<body class="auth-loading">
+<header id="posHeader"></header>
+
+<main class="pos-main">
+  <div class="page-bar">
+    <div>
+      <h2>Settings</h2>
+      <p>Configure business branding, tax rates, thermal printers, receipts, and staff access.</p>
+    </div>
+  </div>
+
+  <div class="tabs" id="settingsTabs">
+    <button type="button" class="tab active" data-tab="business" id="tabBiz">Business Profile</button>
+    <button type="button" class="tab" data-tab="pos" id="tabPos">Taxes, Receipts &amp; Printers</button>
+    <button type="button" class="tab" data-tab="users" id="tabUsers">Staff &amp; Users</button>
+    <button type="button" class="tab" data-tab="password" id="tabPass">My Password</button>
+  </div>
+
+  <!-- Tab 1: Business Profile -->
+  <section class="card" id="pane-business">
+    <div class="card-head"><h3>Business Information &amp; Logo</h3></div>
+    <form class="card-body" id="bizForm" style="display:grid;gap:16px;max-width:780px">
+      <div class="logo-edit-row">
+        <img id="bizLogoPreview" class="logo-edit-preview" alt="Restaurant logo">
+        <div class="field grow">
+          <label>Replace Business Logo (PNG, JPG, WEBP &le; 2 MB)</label>
+          <input type="file" name="logo" accept="image/png,image/jpeg,image/webp">
+        </div>
+      </div>
+      <div class="form-grid">
+        <div class="field wide">
+          <label>Restaurant / Business Name</label>
+          <input type="text" name="business_name" maxlength="150" required>
+        </div>
+        <div class="field">
+          <label>Registered Number</label>
+          <input type="text" name="reg_number" maxlength="50" required>
+        </div>
+        <div class="field">
+          <label>Phone Number</label>
+          <input type="tel" name="phone" maxlength="30" required>
+        </div>
+        <div class="field wide">
+          <label>Email Address</label>
+          <input type="email" name="email" maxlength="150">
+        </div>
+        <div class="field wide">
+          <label>Business Address</label>
+          <textarea name="address" rows="2" maxlength="300" required></textarea>
+        </div>
+      </div>
+      <p id="bizMsg" class="alert" hidden></p>
+      <div><button type="submit" class="btn lg" id="saveBizBtn">Save Business Profile</button></div>
+
+      <!-- Desktop-only Offline Storage & Backup Card -->
+      <div class="cfg-box" id="desktopStorageBox" hidden>
+        <div class="cfg-title">Offline Desktop Storage &amp; Database Backup</div>
+        <p style="font-size:.82rem;color:var(--ink-muted)">
+          All business records, SQLite database, and uploaded logos are stored locally in:<br>
+          <strong id="desktopDataDir" class="num" style="color:var(--ink)"></strong>
+        </p>
+        <div style="display:flex;flex-wrap:wrap;gap:10px">
+          <button type="button" class="btn alt sm" id="openDataDirBtn">Open Data Folder</button>
+          <button type="button" class="btn sm" id="backupDbBtn">Backup Database Now</button>
+        </div>
+      </div>
+    </form>
+  </section>
+
+  <!-- Tab 2: POS, Taxes, Payment Methods & Receipt Text -->
+  <section class="card" id="pane-pos" hidden>
+    <div class="card-head"><h3>Taxes, Payment Methods, Receipt Text &amp; Printers</h3></div>
+    <form class="card-body" id="posForm" style="display:grid;gap:18px;max-width:860px">
+      <!-- Currency, Taxes & Printer -->
+      <div class="cfg-box">
+        <div class="cfg-title">Currency, Taxes &amp; Printers</div>
+        <div class="form-grid">
+          <div class="field">
+            <label>Currency Symbol</label>
+            <input type="text" name="currency_symbol" maxlength="10" placeholder="₦" required>
+          </div>
+          <div class="field">
+            <label>Currency Code</label>
+            <input type="text" name="currency_code" maxlength="10" placeholder="NGN" required>
+          </div>
+          <div class="field">
+            <label>Tax Label</label>
+            <input type="text" name="tax_name" maxlength="40" required>
+          </div>
+          <div class="field">
+            <label>Tax Rate (%)</label>
+            <input type="number" name="tax_rate" min="0" max="100" step="0.01" required>
+          </div>
+          <div class="field">
+            <label>Service Charge (%)</label>
+            <input type="number" name="service_charge_rate" min="0" max="100" step="0.01" required>
+          </div>
+          <div class="field" style="justify-content:center">
+            <label class="checkbox-row"><input type="checkbox" name="tax_inclusive"> Prices already include tax</label>
+          </div>
+          <div class="field">
+            <label>Receipt Printer Name</label>
+            <input type="text" name="printer_name" list="installedPrinters" maxlength="120" placeholder="e.g. EPSON TM-T20III">
+            <datalist id="installedPrinters"></datalist>
+          </div>
+          <div class="field">
+            <label>Thermal Paper Width</label>
+            <select name="paper_width">
+              <option value="80mm">80mm (Standard)</option>
+              <option value="58mm">58mm (Compact)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="checkbox-row"><input type="checkbox" name="auto_print_receipt"> Auto-open print dialog after payment</label>
+          </div>
+          <div class="field">
+            <label class="checkbox-row"><input type="checkbox" name="kitchen_printer_enabled"> Enable kitchen ticket printing</label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Payment Methods (Comma-Separated) -->
+      <div class="cfg-box">
+        <div class="cfg-title">Payment Methods</div>
+        <div class="field">
+          <label for="paymentMethodsInput">Enter the list separated by commas</label>
+          <input type="text" id="paymentMethodsInput" name="payment_methods" maxlength="500" placeholder="CASH,POS,ATM" required>
+          <div class="method-pills" id="paymentMethodsPreview"></div>
+        </div>
+      </div>
+
+      <!-- Customize Receipt Text -->
+      <div class="cfg-box">
+        <div class="cfg-title">Customize Receipt Text</div>
+        <p style="font-size:.84rem;color:var(--ink-muted)">Select the text you want to change, then enter the new text in the adjacent field.</p>
+
+        <div class="inline-pair">
+          <div class="field">
+            <label for="receiptTitleKey">Receipt Text Titles</label>
+            <select id="receiptTitleKey">
+              <option value="receipt_title">Receipt Title</option>
+              <option value="receipt_label">Receipt Number Label</option>
+              <option value="order_label">Order Number Label</option>
+              <option value="cashier_label">Cashier Label</option>
+              <option value="customer_label">Customer Label</option>
+              <option value="date_label">Date Label</option>
+              <option value="subtotal_label">Subtotal Label</option>
+              <option value="discount_label">Discount Label</option>
+              <option value="service_label">Service Charge Label</option>
+              <option value="total_label">Total Label</option>
+              <option value="paid_label">Paid Label</option>
+              <option value="change_label">Change Label</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="receiptTitleVal">Custom Text</label>
+            <input type="text" id="receiptTitleVal" maxlength="80" placeholder="Receipt">
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Receipt Header Note (Optional)</label>
+          <input type="text" name="receipt_header" maxlength="300" placeholder="e.g. Welcome to our restaurant">
+        </div>
+
+        <div class="cfg-sub">
+          <div class="cfg-title" style="font-size:.76rem;color:var(--ink-muted)">Comments</div>
+
+          <div class="field">
+            <label>Note Comment</label>
+            <textarea name="receipt_note_comment" rows="2" maxlength="500" placeholder="e.g. NO REFUND AFTER PAYMENT"></textarea>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label>Note Alignment</label>
+              <select name="receipt_note_align">
+                <option value="left">Left</option>
+                <option value="center">Center</option>
+                <option value="right">Right</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Note Font Size</label>
+              <select name="receipt_note_size">
+                <option value="small">Small</option>
+                <option value="normal">Normal</option>
+                <option value="large">Large</option>
+              </select>
+            </div>
+          </div>
+
+          <hr style="border:0;border-top:1px solid var(--border)">
+
+          <div class="field">
+            <label>Foot Comment</label>
+            <textarea name="receipt_footer" rows="2" maxlength="500" placeholder="e.g. Thank you for dining with us!" required></textarea>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label>Foot Alignment</label>
+              <select name="receipt_foot_align">
+                <option value="left">Left</option>
+                <option value="center">Center</option>
+                <option value="right">Right</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Foot Font Size</label>
+              <select name="receipt_foot_size">
+                <option value="small">Small</option>
+                <option value="normal">Normal</option>
+                <option value="large">Large</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" class="btn alt block" id="previewReceiptBtn">Preview Receipt</button>
+      </div>
+
+      <p id="posMsg" class="alert" hidden></p>
+      <div><button type="submit" class="btn lg" id="savePosBtn">Save POS Settings</button></div>
+    </form>
+  </section>
+
+  <!-- Tab 3: Staff & Users -->
+  <section class="card" id="pane-users" hidden>
+    <div class="card-head">
+      <h3>Staff Accounts</h3>
+      <button type="button" class="btn sm" id="addUserBtn">+ Add Staff Member</button>
+    </div>
+    <div class="table-wrap" id="usersTableWrap"></div>
+  </section>
+
+  <!-- Tab 4: Change Own Password -->
+  <section class="card" id="pane-password" hidden>
+    <div class="card-head"><h3>Change My Password</h3></div>
+    <form class="card-body" id="passForm" style="display:grid;gap:14px;max-width:480px">
+      <div class="field">
+        <label>Current Password</label>
+        <input type="password" name="current_password" autocomplete="current-password" required>
+      </div>
+      <div class="field">
+        <label>New Password (8+ characters)</label>
+        <input type="password" name="new_password" minlength="8" maxlength="72" autocomplete="new-password" required>
+      </div>
+      <div class="field">
+        <label>Verify New Password</label>
+        <input type="password" name="verify_password" minlength="8" maxlength="72" autocomplete="new-password" required>
+      </div>
+      <p id="passMsg" class="alert" hidden></p>
+      <div><button type="submit" class="btn lg" id="savePassBtn">Update Password</button></div>
+    </form>
+  </section>
+</main>
+
+<!-- Add / Edit Staff Modal -->
+<dialog class="pos-modal" id="userModal">
+  <div class="modal-head">
+    <h3 id="userModalTitle">Add Staff Member</h3>
+    <button type="button" class="btn sm alt" id="closeUserModal">Close</button>
+  </div>
+  <form id="userForm">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field">
+          <label>Username</label>
+          <input type="text" name="username" minlength="3" maxlength="50" required>
+        </div>
+        <div class="field">
+          <label>Role</label>
+          <select name="role" id="userRoleSelect">
+            <option value="cashier">Cashier</option>
+            <option value="waiter">Waiter</option>
+            <option value="kitchen">Kitchen Staff</option>
+            <option value="manager">Manager</option>
+            <option value="admin">Administrator</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>First Name</label>
+          <input type="text" name="first_name" maxlength="60" required>
+        </div>
+        <div class="field">
+          <label>Last Name</label>
+          <input type="text" name="last_name" maxlength="60" required>
+        </div>
+        <div class="field">
+          <label>Phone</label>
+          <input type="tel" name="phone" maxlength="30" required>
+        </div>
+        <div class="field">
+          <label>Email</label>
+          <input type="email" name="email" maxlength="150" required>
+        </div>
+        <div class="field wide">
+          <label id="userPassLabel">Password (8+ characters)</label>
+          <input type="password" name="password" minlength="8" maxlength="72" autocomplete="new-password">
+        </div>
+        <div class="field wide">
+          <label>Notes (Optional)</label>
+          <input type="text" name="info" maxlength="500">
+        </div>
+        <div class="field wide" id="userActiveWrap" hidden>
+          <label class="checkbox-row"><input type="checkbox" name="is_active" checked> Account is active (can sign in)</label>
+        </div>
+      </div>
+      <p id="userFormErr" class="alert error" hidden></p>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn danger-outline" id="deleteUserBtn" hidden>Delete</button>
+      <button type="button" class="btn alt" id="cancelUserModal">Cancel</button>
+      <button type="submit" class="btn" id="saveUserBtn">Save Staff</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Receipt Preview Modal -->
+<dialog class="pos-modal" id="receiptPreviewModal">
+  <div class="modal-head">
+    <h3>Receipt Preview</h3>
+    <button type="button" class="btn sm alt" id="closeReceiptPreview">Close</button>
+  </div>
+  <div class="modal-body" id="receiptPreviewBody"></div>
+  <div class="modal-foot">
+    <button type="button" class="btn alt" id="cancelReceiptPreview">Close</button>
+    <button type="button" class="btn" id="printSampleReceiptBtn">Print Test Receipt</button>
+  </div>
+</dialog>
+
+<script src="js/auth.js"></script>
+<script src="js/navigation.js"></script>
+<script src="js/keyboard.js"></script>
+<script src="js/settings.js"></script>
+</body>
+</html>
